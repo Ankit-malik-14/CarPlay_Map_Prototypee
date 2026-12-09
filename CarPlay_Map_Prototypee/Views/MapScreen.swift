@@ -289,9 +289,11 @@ private struct MeasureHUD: View {
 
 #Preview {
     let location = LocationManager()
+    let voice = VoiceGuide()
     MapScreen()
-        .environment(MapModel(location: location))
+        .environment(MapModel(location: location, voice: voice))
         .environment(location)
         .environment(GeofenceMonitor())
+        .environment(voice)
         .modelContainer(for: SavedPlace.self, inMemory: true)
 }

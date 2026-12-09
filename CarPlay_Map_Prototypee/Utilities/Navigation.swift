@@ -84,6 +84,12 @@ enum Format {
             .formatted(.measurement(width: .abbreviated, usage: .road))
     }
 
+    /// Written out in full ("200 meters", not "200 m") so speech never reads "m" as minutes.
+    static func spokenDistance(_ meters: CLLocationDistance) -> String {
+        Measurement(value: meters, unit: UnitLength.meters)
+            .formatted(.measurement(width: .wide, usage: .road))
+    }
+
     static func area(_ squareMeters: Double) -> String {
         let unit: UnitArea = squareMeters >= 1_000_000 ? .squareKilometers : .squareMeters
         return Measurement(value: squareMeters, unit: UnitArea.squareMeters).converted(to: unit)

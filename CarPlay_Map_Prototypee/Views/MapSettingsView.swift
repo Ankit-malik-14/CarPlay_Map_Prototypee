@@ -9,6 +9,7 @@ import SwiftUI
 
 struct MapSettingsView: View {
     @Environment(MapModel.self) private var model
+    @Environment(VoiceGuide.self) private var voice
     @Environment(\.dismiss) private var dismiss
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
 
@@ -40,6 +41,19 @@ struct MapSettingsView: View {
                 }
 
                 Section {
+                    ForEach(VoicePersona.allCases) { persona in
+                        PersonaRow(persona: persona, isSelected: voice.persona == persona) {
+                            voice.persona = persona
+                            voice.preview(persona)
+                        }
+                    }
+                } header: {
+                    Text("Navigation Voice")
+                } footer: {
+                    Text("Tap a voice to hear it. For a more natural sound, download Enhanced voices in the Settings app under Accessibility > Spoken Content > Voices.")
+                }
+
+                Section {
                     Toggle("3D Terrain & Buildings", isOn: $model.realisticElevation)
                     Toggle("Traffic", isOn: $model.showsTraffic)
                         .disabled(model.mapType == .satellite)
@@ -49,6 +63,7 @@ struct MapSettingsView: View {
                     Text("Satellite imagery has no traffic or place labels. Use Hybrid to see both.")
                 }
             }
+            .onDisappear { voice.stop() }
             .navigationTitle("Map")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -96,6 +111,46 @@ private struct ThemeRow: View {
         .frame(width: 36, height: 36)
         .overlay(Circle().strokeBorder(.separator, lineWidth: 0.5))
         .accessibilityHidden(true)
+    }
+}
+
+private struct PersonaRow: View {
+    let persona: VoicePersona
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: persona.symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .frame(width: 36)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(persona.label).foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint("Plays a sample")
+    }
+
+    /// The summary plus the installed voice it resolved to, so two personas sharing a voice is visible.
+    private var detail: String {
+        guard let name = persona.voiceName else { return persona.summary }
+        return "\(persona.summary) · \(name)"
     }
 }
 

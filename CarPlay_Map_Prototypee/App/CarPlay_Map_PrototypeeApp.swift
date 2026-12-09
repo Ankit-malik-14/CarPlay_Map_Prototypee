@@ -13,11 +13,14 @@ struct CarPlay_Map_PrototypeeApp: App {
     @State private var location: LocationManager
     @State private var model: MapModel
     @State private var geofences = GeofenceMonitor()
+    @State private var voice: VoiceGuide
 
     init() {
         let location = LocationManager()
+        let voice = VoiceGuide()
         _location = State(initialValue: location)
-        _model = State(initialValue: MapModel(location: location))
+        _voice = State(initialValue: voice)
+        _model = State(initialValue: MapModel(location: location, voice: voice))
         #if DEBUG
         Navigation.selfCheck()
         #endif
@@ -29,6 +32,7 @@ struct CarPlay_Map_PrototypeeApp: App {
                 .environment(model)
                 .environment(location)
                 .environment(geofences)
+                .environment(voice)
         }
         .modelContainer(for: SavedPlace.self)
     }
