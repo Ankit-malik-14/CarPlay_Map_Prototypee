@@ -2,74 +2,64 @@
 //  MapScreen.swift
 //  CarPlay_Map_Prototypee
 //
-//  The one screen: a full-bleed map with a persistent bottom sheet, like Apple Maps.
-//  Map gestures: tap a POI or pin to open it, long-press to drop a pin, tap to add
-//  points while measuring.
+//  The one screen: a full-bleed Mapbox map with a persistent bottom sheet, like Apple Maps.
+//  Mapbox draws the map (themes set its real colors) and places our own pins as view
+//  annotations; Apple MapKit still provides search, directions, Look Around and place details.
+//  Gestures: tap a pin to open it, long-press to drop a pin, tap to add points while measuring.
 //
 
 import SwiftUI
 import SwiftData
 import MapKit
+import MapboxMaps
 
 struct MapScreen: View {
     @Environment(MapModel.self) private var model
-    @Environment(LocationManager.self) private var location
+    @Environment(LocationService.self) private var location
     @Environment(GeofenceMonitor.self) private var geofences
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]
-    @Namespace private var mapScope
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
+
+    private var showsPlaceIcons: Bool {
+        model.showsPointsOfInterest && model.mapType != .satellite
+    }
 
     var body: some View {
         @Bindable var model = model
         MapReader { proxy in
-            Map(position: $model.cameraPosition, selection: $model.selection, scope: mapScope) {
+            MapboxMaps.Map(viewport: $model.viewport) {
+                Puck2D(bearing: .heading)
                 mapContent
-            }
-            .mapStyle(model.mapStyle)
-            .mapTheme(theme)
-            .mapControls {
-                MapScaleView()
-            }
-            .mapFeatureSelectionDisabled { _ in model.isMeasuring || model.panel == .navigating }
-            .onMapCameraChange(frequency: .onEnd) { model.visibleRegion = $0.region }
-            .mapCameraKeyframeAnimator(trigger: model.flyoverTrigger) { camera in
-                KeyframeTrack(\MapCamera.centerCoordinate) {
-                    CubicKeyframe(model.flyoverCenter, duration: 2)
+                // Returning false lets the gesture fall through to the map (pan, pin taps).
+                TapInteraction { context in
+                    guard model.isMeasuring else { return false }
+                    model.measurePoints.append(context.coordinate)
+                    return true
                 }
-                KeyframeTrack(\MapCamera.distance) {
-                    CubicKeyframe(700, duration: 2)
-                    LinearKeyframe(700, duration: 14)
-                }
-                KeyframeTrack(\MapCamera.pitch) {
-                    CubicKeyframe(70, duration: 2)
-                    LinearKeyframe(70, duration: 14)
-                }
-                KeyframeTrack(\MapCamera.heading) {
-                    CubicKeyframe(camera.heading, duration: 2)
-                    LinearKeyframe(camera.heading + 120, duration: 14 / 3)
-                    LinearKeyframe(camera.heading + 240, duration: 14 / 3)
-                    LinearKeyframe(camera.heading + 360, duration: 14 / 3)
+                LongPressInteraction { context in
+                    guard !model.isMeasuring, model.panel != .navigating else { return false }
+                    model.dropPin(at: context.coordinate)
+                    return true
                 }
             }
-            .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                guard model.isMeasuring, let coordinate = proxy.convert(tap.location, from: .local) else { return }
-                model.measurePoints.append(coordinate)
-            })
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.5)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onEnded { value in
-                        guard case .second(true, let drag?) = value, !model.isMeasuring, model.panel != .navigating,
-                              let coordinate = proxy.convert(drag.location, from: .local) else { return }
-                        model.dropPin(at: coordinate)
-                    }
-            )
+            .mapStyle(theme.mapStyle(type: model.mapType, isDark: colorScheme == .dark, shows3D: model.shows3D))
+            .ornamentOptions(ornaments)
+            .onCameraChanged { event in
+                // Everything written here lives on the model: Mapbox keeps this closure from the
+                // first render, and @State written through that stale copy never reaches the view.
+                let camera = event.cameraState
+                model.camera = camera
+                if (camera.pitch > 5) != model.isPitched { model.isPitched = camera.pitch > 5 }
+                if (camera.zoom >= 15.5) != model.showsPlaceLabels { model.showsPlaceLabels = camera.zoom >= 15.5 }
+                model.cameraMoved { settled(proxy) }
+            }
+            .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) {
             if model.panel != .navigating { controls }
         }
         .overlay(alignment: .top) { topOverlay }
-        .mapScope(mapScope) // must wrap the overlays, or the scoped controls never link to the map
         .sheet(isPresented: .constant(true)) {
             PanelHost()
                 .presentationDetents(model.detents, selection: $model.detent)
@@ -79,8 +69,8 @@ struct MapScreen: View {
         }
         .task { await geofences.run() }
         .onChange(of: location.location) { _, newLocation in model.locationDidUpdate(newLocation) }
-        .onChange(of: model.selection) { _, selection in
-            Task { await model.handle(selection, saved: savedPlaces) }
+        .onChange(of: showsPlaceIcons) { _, enabled in
+            model.refreshThemedPlaces(in: model.visibleRegion, enabled: enabled)
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.droppedPin?.latitude)
         .onChange(of: geofences.arrivalMessage) { _, message in
@@ -88,84 +78,155 @@ struct MapScreen: View {
         }
     }
 
+    /// The camera came to rest: record the visible region and load place icons for it.
+    private func settled(_ proxy: MapboxMaps.MapProxy) {
+        guard let map = proxy.map else { return }
+        let bounds = map.coordinateBounds(for: CameraOptions(cameraState: map.cameraState))
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: (bounds.north + bounds.south) / 2,
+                                           longitude: (bounds.east + bounds.west) / 2),
+            span: MKCoordinateSpan(latitudeDelta: bounds.north - bounds.south,
+                                   longitudeDelta: bounds.east - bounds.west))
+        model.visibleRegion = region
+        model.refreshThemedPlaces(in: region, enabled: showsPlaceIcons)
+    }
+
     // MARK: - Map content
 
-    @MapContentBuilder
-    private var mapContent: some MapContent {
-        UserAnnotation()
+    private var accent: UIColor { UIColor(theme.hue ?? .accentColor) }
 
-        ForEach(Array(model.searchResults.enumerated()), id: \.offset) { index, item in
-            Marker(item: item)
-                .tint(PlaceCategory(item.pointOfInterestCategory)?.color ?? .red)
-                .tag(MapSelection(PinID.result(index)))
+    @MapboxMaps.MapContentBuilder
+    private var mapContent: some MapboxMaps.MapContent {
+        ForEvery(geofences.geofences) { fence in
+            PolygonAnnotation(polygon: Polygon(center: fence.center, radius: fence.radius, vertices: 64))
+                .fillColor(accent)
+                .fillOpacity(0.15)
+                .fillOutlineColor(accent)
         }
 
-        ForEach(savedPlaces) { place in
-            Marker(place.name, systemImage: "star.fill", coordinate: place.coordinate)
-                .tint(.yellow)
-                .tag(MapSelection(PinID.saved(place.persistentModelID)))
-        }
-
-        if let pin = model.droppedPin {
-            Marker("Dropped Pin", systemImage: "mappin", coordinate: pin)
-                .tint(.red)
-                .tag(MapSelection(PinID.dropped))
-        }
-
-        ForEach(geofences.geofences) { fence in
-            MapCircle(center: fence.center, radius: fence.radius)
-                .foregroundStyle(Color.accentColor.opacity(0.15))
-                .stroke(Color.accentColor, lineWidth: 1.5)
-        }
-
-        // Alternates first so the selected route draws on top.
-        ForEach(Array(model.routes.enumerated()), id: \.offset) { index, route in
-            if index != model.selectedRouteIndex {
-                MapPolyline(route.polyline)
-                    .stroke(.gray.opacity(0.55), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
-            }
-        }
-        if let route = model.selectedRoute {
-            MapPolyline(route.polyline)
-                .stroke(.blue, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+        // The selected route sorts above the alternates.
+        ForEvery(Array(model.routes.enumerated()), id: \.offset) { index, route in
+            let isSelected = index == model.selectedRouteIndex
+            PolylineAnnotation(lineCoordinates: route.polyline.coordinates)
+                .lineColor(isSelected ? .systemBlue : .systemGray)
+                .lineOpacity(isSelected ? 1 : 0.6)
+                .lineWidth(isSelected ? 7 : 6)
+                .lineSortKey(isSelected ? 1 : 0)
+                .onTapGesture { model.selectedRouteIndex = index }
         }
 
         if model.isMeasuring {
             if model.measurePoints.count >= 3 {
-                MapPolygon(coordinates: model.measurePoints)
-                    .foregroundStyle(.orange.opacity(0.18))
+                PolygonAnnotation(polygon: Polygon([model.measurePoints + [model.measurePoints[0]]]))
+                    .fillColor(.systemOrange)
+                    .fillOpacity(0.18)
             }
             if model.measurePoints.count >= 2 {
-                MapPolyline(coordinates: model.measurePoints)
-                    .stroke(.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 6]))
-            }
-            ForEach(Array(model.measurePoints.enumerated()), id: \.offset) { _, point in
-                Annotation("", coordinate: point) {
-                    Circle()
-                        .fill(.white)
-                        .stroke(.orange, lineWidth: 3)
-                        .frame(width: 14, height: 14)
-                }
-                .annotationTitles(.hidden)
+                PolylineAnnotation(lineCoordinates: model.measurePoints)
+                    .lineColor(.systemOrange)
+                    .lineWidth(3)
             }
         }
+
+        if model.isMeasuring {
+            ForEvery(Array(model.measurePoints.enumerated()), id: \.offset) { _, point in
+                MapViewAnnotation(coordinate: point) { MeasureDot() }
+                    .allowOverlap(true)
+            }
+        }
+
+        // Nearby places, in the theme's icon style. Mapbox hides ones that would collide.
+        // The id carries the label/selection state: Mapbox doesn't redraw a view annotation's
+        // content when outside state changes, so a change must replace the annotation.
+        ForEvery(showsPlaceIcons ? model.themedPlaces.map { pinState($0.item, id: $0.id, label: model.showsPlaceLabels) } : [],
+                 id: \.key) { state in
+            pin(state)
+                .allowOverlap(false)
+                .priority(0)
+        }
+
+        ForEvery(model.searchResults.enumerated().map { pinState($1, id: "result-\($0)", label: true) }, id: \.key) { state in
+            pin(state)
+                .allowOverlap(true)
+                .priority(10)
+        }
+
+        ForEvery(savedPlaces) { saved in
+            MapViewAnnotation(coordinate: saved.coordinate) {
+                PlacePin(glyph: .symbol("star.fill"), name: saved.name, accessibilityCategory: "Saved place",
+                         tint: .yellow, showsLabel: true)
+                    .onTapGesture { Task { await model.open(saved) } }
+            }
+            .variableAnchors(Self.iconCentered)
+            .allowOverlap(true)
+            .priority(20)
+        }
+
+        if let pin = model.droppedPin {
+            MapViewAnnotation(coordinate: pin) {
+                PlacePin(glyph: .symbol("mappin"), name: "Dropped Pin", accessibilityCategory: "Dropped pin",
+                         tint: .red, isSelected: true)
+            }
+            .variableAnchors(Self.iconCentered)
+            .allowOverlap(true)
+            .priority(30)
+        }
+    }
+
+    /// Pin anchored by its icon's center (top edge + half the icon), so a label below it
+    /// doesn't shift where it points.
+    private static let iconCentered = [ViewAnnotationAnchorConfig(anchor: .top, offsetY: -PlacePin.size / 2)]
+
+    /// What a pin shows. `key` changes whenever the look does, so Mapbox swaps the annotation.
+    private struct PinState {
+        let id: String
+        let item: MKMapItem
+        let showsLabel: Bool
+        let isSelected: Bool
+        var key: String { "\(id)|\(showsLabel)|\(isSelected)" }
+    }
+
+    private func pinState(_ item: MKMapItem, id: String, label: Bool) -> PinState {
+        PinState(id: id, item: item, showsLabel: label,
+                 isSelected: item.identifier != nil && model.place?.identifier == item.identifier)
+    }
+
+    /// An emoji pin: the dish from the name if known (🍔, 🍕, 🫖 ...), else the place type.
+    private func pin(_ state: PinState) -> MapViewAnnotation {
+        let label = PlaceIcons.label(for: state.item)
+        return MapViewAnnotation(coordinate: state.item.location.coordinate) {
+            PlacePin(glyph: .emoji(PlaceIcons.emoji(for: state.item, theme: theme)),
+                     name: state.item.name ?? label, accessibilityCategory: label,
+                     tint: theme.hue ?? Color(.systemGray3), showsLabel: state.showsLabel, isSelected: state.isSelected)
+                .onTapGesture { model.show(state.item) }
+        }
+        .variableAnchors(Self.iconCentered)
+    }
+
+    /// Mapbox requires its logo and attribution to stay visible: keep them above the
+    /// collapsed sheet. Scale bar and compass go top-left, clear of our control column.
+    private var ornaments: OrnamentOptions {
+        OrnamentOptions(
+            scaleBar: ScaleBarViewOptions(position: .topLeading, margins: CGPoint(x: 16, y: 8)),
+            compass: CompassViewOptions(position: .topLeading, margins: CGPoint(x: 16, y: 40)),
+            logo: LogoViewOptions(position: .bottomLeading, margins: CGPoint(x: 20, y: 100)),
+            attributionButton: AttributionButtonOptions(position: .bottomTrailing, margins: CGPoint(x: 20, y: 100))
+        )
     }
 
     // MARK: - Floating controls
 
-    /// One column of matching glass circles: our buttons plus the scoped system controls.
     private var controls: some View {
         VStack(spacing: 8) {
             Button("Map Options", systemImage: model.mapType.symbol) { model.isShowingSettings = true }
                 .mapOverlayButton()
-            // Scoped system controls draw no background outside the Map, so they get the same glass circle.
-            MapUserLocationButton(scope: mapScope)
-                .mapOverlayCircle()
-            MapPitchToggle(scope: mapScope)
-                .mapOverlayCircle()
+            Button("Show My Location", systemImage: "location.fill", action: model.followUser)
+                .mapOverlayButton()
+            Button(model.isPitched ? "Flat Map" : "3D Map", systemImage: model.isPitched ? "map" : "view.3d",
+                   action: model.togglePitch)
+                .mapOverlayButton()
             Button(model.isMeasuring ? "Stop Measuring" : "Measure", systemImage: "ruler", action: model.toggleMeasuring)
                 .mapOverlayButton(activeTint: model.isMeasuring ? .orange : nil)
-            MapCompass(scope: mapScope)
         }
         .padding(.trailing, 16)
         .padding(.top, 8)
@@ -288,7 +349,7 @@ private struct MeasureHUD: View {
 }
 
 #Preview {
-    let location = LocationManager()
+    let location = LocationService()
     MapScreen()
         .environment(MapModel(location: location))
         .environment(location)

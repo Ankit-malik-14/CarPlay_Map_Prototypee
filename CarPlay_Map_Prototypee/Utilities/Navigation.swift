@@ -54,11 +54,44 @@ enum Navigation {
         assert(abs(Geo.area(of: square) - 12_364) < 250)
         assert(Geo.area(of: Array(square.prefix(2))) == 0)
         assert(abs(Geo.pathLength(square) - 333) < 5)
+
+        let view = MKCoordinateRegion(center: .init(latitude: 37, longitude: -122),
+                                      span: .init(latitudeDelta: 0.02, longitudeDelta: 0.02))
+        assert(Geo.needsRefetch(last: nil, new: view))
+        assert(!Geo.needsRefetch(last: view, new: view), "same view must not refetch")
+        var nudged = view; nudged.center.latitude += 0.004 // a fifth of the view
+        assert(!Geo.needsRefetch(last: view, new: nudged), "small pan must not refetch")
+        var panned = view; panned.center.longitude += 0.006 // over a quarter
+        assert(Geo.needsRefetch(last: view, new: panned))
+        var zoomedIn = view; zoomedIn.span = .init(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        assert(Geo.needsRefetch(last: view, new: zoomedIn))
+        assert(Geo.region(view, contains: view.center))
+        assert(!Geo.region(view, contains: .init(latitude: 37.02, longitude: -122)))
+        assert(Geo.region(view, contains: .init(latitude: 37.015, longitude: -122), scale: 2))
     }
     #endif
 }
 
 enum Geo {
+    /// Above this zoom (≈5 km tall) the map is too far out for place icons, like Apple Maps.
+    static let maxPlacesSpan: CLLocationDegrees = 0.05
+
+    /// Apple throttles MKLocalSearch, so only refetch when the view moved or zoomed meaningfully:
+    /// center shifted more than a quarter of the last view, or zoom changed by more than ~1.6x.
+    static func needsRefetch(last: MKCoordinateRegion?, new: MKCoordinateRegion) -> Bool {
+        guard let last else { return true }
+        let moved = abs(new.center.latitude - last.center.latitude) > last.span.latitudeDelta / 4
+            || abs(new.center.longitude - last.center.longitude) > last.span.longitudeDelta / 4
+        let zoom = new.span.latitudeDelta / max(last.span.latitudeDelta, .ulpOfOne)
+        return moved || zoom < 0.6 || zoom > 1.6
+    }
+
+    /// True when `coordinate` lies inside `region` grown by `scale` (1 = the region itself).
+    static func region(_ region: MKCoordinateRegion, contains coordinate: CLLocationCoordinate2D, scale: Double = 1) -> Bool {
+        abs(coordinate.latitude - region.center.latitude) <= region.span.latitudeDelta * scale / 2
+            && abs(coordinate.longitude - region.center.longitude) <= region.span.longitudeDelta * scale / 2
+    }
+
     static func pathLength(_ coordinates: [CLLocationCoordinate2D]) -> CLLocationDistance {
         zip(coordinates, coordinates.dropFirst()).reduce(0) { $0 + CLLocation($1.0).distance(from: CLLocation($1.1)) }
     }

@@ -12,7 +12,7 @@ import MapKit
 
 struct HomePanel: View {
     @Environment(MapModel.self) private var model
-    @Environment(LocationManager.self) private var location
+    @Environment(LocationService.self) private var location
     @Environment(GeofenceMonitor.self) private var geofences
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]

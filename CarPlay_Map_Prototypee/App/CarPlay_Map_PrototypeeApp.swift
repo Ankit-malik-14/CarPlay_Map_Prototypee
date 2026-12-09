@@ -7,19 +7,22 @@
 
 import SwiftUI
 import SwiftData
+import MapboxMaps
 
 @main
 struct CarPlay_Map_PrototypeeApp: App {
-    @State private var location: LocationManager
+    @State private var location: LocationService
     @State private var model: MapModel
     @State private var geofences = GeofenceMonitor()
 
     init() {
-        let location = LocationManager()
+        MapboxOptions.accessToken = MapboxToken.value
+        let location = LocationService()
         _location = State(initialValue: location)
         _model = State(initialValue: MapModel(location: location))
         #if DEBUG
         Navigation.selfCheck()
+        PlaceIcons.selfCheck()
         #endif
     }
 

@@ -1,8 +1,8 @@
 //
-//  LocationManager.swift
+//  LocationService.swift
 //  CarPlay_Map_Prototypee
 //
-//  Slimmed from GPS Coordinates AppVersal's LocationManager: when-in-use
+//  Slimmed from GPS Coordinates AppVersal's LocationService: when-in-use
 //  location + heading, nothing else.
 //
 
@@ -10,7 +10,7 @@ import CoreLocation
 import Observation
 
 @Observable
-final class LocationManager: NSObject, CLLocationManagerDelegate {
+final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
     private(set) var isDenied = false
 

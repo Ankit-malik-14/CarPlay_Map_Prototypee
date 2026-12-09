@@ -7,7 +7,6 @@
 
 import SwiftUI
 import MapKit
-import SwiftData
 
 enum MapType: String, CaseIterable, Identifiable {
     case standard, muted, hybrid, satellite
@@ -76,7 +75,7 @@ enum TransportMode: String, CaseIterable, Identifiable {
 
 /// Quick category searches, backed by MKLocalPointsOfInterestRequest.
 enum PlaceCategory: String, CaseIterable, Identifiable {
-    case restaurant, cafe, gasStation, evCharger, parking, hotel, grocery, pharmacy, hospital, atm
+    case restaurant, cafe, gasStation, evCharger, parking, hotel, grocery, pharmacy, hospital, atm, park
     var id: String { rawValue }
 
     var label: String {
@@ -91,6 +90,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         case .pharmacy: "Pharmacies"
         case .hospital: "Hospitals"
         case .atm: "ATMs"
+        case .park: "Parks"
         }
     }
 
@@ -106,6 +106,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         case .pharmacy: "pills.fill"
         case .hospital: "cross.fill"
         case .atm: "banknote.fill"
+        case .park: "tree.fill"
         }
     }
 
@@ -114,7 +115,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         switch self {
         case .restaurant, .cafe: .orange
         case .gasStation, .parking: .blue
-        case .evCharger, .atm: .green
+        case .evCharger, .atm, .park: .green
         case .hotel: .purple
         case .grocery: .yellow
         case .pharmacy, .hospital: .red
@@ -133,6 +134,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         case .pharmacy: .pharmacy
         case .hospital: .hospital
         case .atm: .atm
+        case .park: .park
         }
     }
 
@@ -140,11 +142,4 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         guard let match = Self.allCases.first(where: { $0.mkCategory == category }) else { return nil }
         self = match
     }
-}
-
-/// Map selection tag: results and saved places are our own markers; POIs come through as MapFeature.
-enum PinID: Hashable {
-    case result(Int)
-    case saved(PersistentIdentifier)
-    case dropped
 }

@@ -2,7 +2,7 @@
 //  MapSettingsView.swift
 //  CarPlay_Map_Prototypee
 //
-//  Map style options: type, emphasis, realistic elevation (3D), traffic and POIs.
+//  Map options: map type, theme, 3D buildings and place icons.
 //
 
 import SwiftUI
@@ -40,13 +40,12 @@ struct MapSettingsView: View {
                 }
 
                 Section {
-                    Toggle("3D Terrain & Buildings", isOn: $model.realisticElevation)
-                    Toggle("Traffic", isOn: $model.showsTraffic)
-                        .disabled(model.mapType == .satellite)
-                    Toggle("Points of Interest", isOn: $model.showsPointsOfInterest)
+                    Toggle("3D Buildings & Landmarks", isOn: $model.shows3D)
+                        .disabled(model.mapType == .satellite || model.mapType == .hybrid)
+                    Toggle("Place Icons", isOn: $model.showsPointsOfInterest)
                         .disabled(model.mapType == .satellite)
                 } footer: {
-                    Text("Satellite imagery has no traffic or place labels. Use Hybrid to see both.")
+                    Text("Satellite imagery has no labels or place icons. Use Hybrid to see both.")
                 }
             }
             .navigationTitle("Map")

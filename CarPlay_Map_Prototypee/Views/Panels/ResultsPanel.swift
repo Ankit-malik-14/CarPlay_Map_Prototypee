@@ -8,7 +8,7 @@ import MapKit
 
 struct ResultsPanel: View {
     @Environment(MapModel.self) private var model
-    @Environment(LocationManager.self) private var location
+    @Environment(LocationService.self) private var location
 
     var body: some View {
         VStack(spacing: 0) {
