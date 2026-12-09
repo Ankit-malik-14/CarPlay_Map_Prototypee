@@ -42,7 +42,8 @@ struct MapSettingsView: View {
 
                 Section {
                     ForEach(VoicePersona.allCases) { persona in
-                        PersonaRow(persona: persona, isSelected: voice.persona == persona) {
+                        PersonaRow(persona: persona, isSelected: voice.persona == persona,
+                                   isNatural: voice.naturalVoicesReady) {
                             voice.persona = persona
                             voice.preview(persona)
                         }
@@ -50,7 +51,9 @@ struct MapSettingsView: View {
                 } header: {
                     Text("Navigation Voice")
                 } footer: {
-                    Text("Tap a voice to hear it. For a more natural sound, download Enhanced voices in the Settings app under Accessibility > Spoken Content > Voices.")
+                    Text(voice.naturalVoicesReady
+                         ? "Tap a voice to hear it. Voices are generated on this iPhone, nothing is sent online."
+                         : "Tap a voice to hear it. Natural voices are still loading, so the built-in voice is used for now.")
                 }
 
                 Section {
@@ -117,6 +120,7 @@ private struct ThemeRow: View {
 private struct PersonaRow: View {
     let persona: VoicePersona
     let isSelected: Bool
+    let isNatural: Bool
     let action: () -> Void
 
     var body: some View {
@@ -147,8 +151,9 @@ private struct PersonaRow: View {
         .accessibilityHint("Plays a sample")
     }
 
-    /// The summary plus the installed voice it resolved to, so two personas sharing a voice is visible.
+    /// The summary plus the voice actually speaking, so two personas sharing a voice is visible.
     private var detail: String {
+        if isNatural { return "\(persona.summary) · \(persona.naturalVoiceName)" }
         guard let name = persona.voiceName else { return persona.summary }
         return "\(persona.summary) · \(name)"
     }

@@ -33,6 +33,7 @@ struct CarPlay_Map_PrototypeeApp: App {
                 .environment(location)
                 .environment(geofences)
                 .environment(voice)
+                .task { await voice.prepare() }
         }
         .modelContainer(for: SavedPlace.self)
     }

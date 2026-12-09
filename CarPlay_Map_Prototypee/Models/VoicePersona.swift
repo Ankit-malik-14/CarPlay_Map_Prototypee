@@ -96,6 +96,47 @@ enum VoicePersona: String, CaseIterable, Identifiable {
     /// Display name of the installed voice this persona resolves to, e.g. "Karen".
     var voiceName: String? { voice?.name }
 
+    // MARK: Natural voice (Kokoro)
+
+    /// Kokoro voice ID. All four are female English voices from the bundled model.
+    var naturalVoiceID: String {
+        switch self {
+        case .bossy: "bf_emma"
+        case .sweet: "af_bella"
+        case .bestie: "af_kore"
+        case .calm: "af_heart"
+        }
+    }
+
+    var naturalVoiceName: String {
+        switch self {
+        case .bossy: "Emma"
+        case .sweet: "Bella"
+        case .bestie: "Kore"
+        case .calm: "Heart"
+        }
+    }
+
+    /// Playback speed, 1 = as generated. Kept close to 1 so the voice stays natural.
+    var naturalRate: Float {
+        switch self {
+        case .bossy: 1.08
+        case .sweet: 0.95
+        case .bestie: 1.06
+        case .calm: 0.97
+        }
+    }
+
+    /// Pitch shift in cents (100 = one semitone). Small, or it starts to sound processed.
+    var naturalPitchCents: Float {
+        switch self {
+        case .bossy: -40
+        case .sweet: 60
+        case .bestie: 40
+        case .calm: 0
+        }
+    }
+
     // MARK: Lines
 
     /// What this persona says for a navigation moment, as SSML markup (no <speak> wrapper).
