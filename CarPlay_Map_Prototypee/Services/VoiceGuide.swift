@@ -27,23 +27,25 @@ final class VoiceGuide: NSObject {
     }
 
     func speak(_ prompt: VoicePrompt) {
-        say(persona.line(for: prompt), as: persona)
+        say(persona.markup(for: prompt), as: persona)
     }
 
     func preview(_ persona: VoicePersona) {
-        say(persona.previewLine, as: persona)
+        say(persona.previewMarkup, as: persona)
     }
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
     }
 
-    private func say(_ text: String, as persona: VoicePersona) {
-        guard !text.isEmpty else { return }
+    private func say(_ markup: String, as persona: VoicePersona) {
+        guard !markup.isEmpty else { return }
         activateSession()
         // A newer prompt replaces an older one; stopping at a word boundary avoids a clipped syllable.
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .word) }
-        let utterance = AVSpeechUtterance(string: text)
+        // If the system rejects the markup, speak the same words plainly rather than nothing.
+        let utterance = AVSpeechUtterance(ssmlRepresentation: SSML.document(markup))
+            ?? AVSpeechUtterance(string: SSML.plainText(markup))
         utterance.voice = persona.voice
         utterance.rate = persona.rate
         utterance.pitchMultiplier = persona.pitch

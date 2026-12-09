@@ -3,8 +3,8 @@
 //  CarPlay_Map_Prototypee
 //
 //  Navigation voice personalities. Each one is an installed female system voice
-//  (AVSpeechSynthesisVoice) styled with its own rate and pitch, plus its own wording
-//  around MapKit's instructions. The instruction text itself is never changed, so a
+//  (AVSpeechSynthesisVoice) styled with its own rate and pitch, plus its own wording,
+//  pauses and stressed words (SSML) around MapKit's instructions. The instruction text itself is never changed, so a
 //  persona can add attitude but can't make a direction less clear.
 //
 
@@ -98,13 +98,14 @@ enum VoicePersona: String, CaseIterable, Identifiable {
 
     // MARK: Lines
 
-    /// What this persona says for a navigation moment. `distance` is already spoken-formatted.
-    func line(for prompt: VoicePrompt) -> String {
+    /// What this persona says for a navigation moment, as SSML markup (no <speak> wrapper).
+    /// `distance` is already spoken-formatted. MapKit's text is escaped before it goes in.
+    func markup(for prompt: VoicePrompt) -> String {
         switch prompt {
         case .started(let next, let distance):
             let opener = startLines.randomElement() ?? ""
             guard let next, !next.isEmpty else { return opener }
-            return "\(opener) \(upcoming(next, in: distance))"
+            return "\(opener)\(SSML.pause(400))\(upcoming(next, in: distance))"
         case .maneuver(let instruction):
             return now(instruction)
         case .arrived:
@@ -113,51 +114,74 @@ enum VoicePersona: String, CaseIterable, Identifiable {
     }
 
     /// Played when the persona is picked in Settings.
-    var previewLine: String {
-        "\(startLines[0]) \(upcoming("Turn left onto Main Street", in: "200 meters"))"
+    var previewMarkup: String {
+        "\(startLines[0])\(SSML.pause(400))\(upcoming("Turn left onto Main Street", in: "200 meters"))"
     }
+
+    // Short helpers so the lines below stay readable.
+    private func p(_ milliseconds: Int) -> String { SSML.pause(milliseconds) }
+    private func s(_ text: String) -> String { SSML.stress(text) }
 
     private var startLines: [String] {
         switch self {
-        case .bossy: ["Alright, let's go. Keep up.", "Eyes on the road. I've got the directions."]
-        case .sweet: ["Okay love, let's go! I'll guide you all the way.", "Ready when you are, sweetie!"]
-        case .bestie: ["Okay babe, road trip! Let's go.", "Seatbelt on? Let's slay this drive."]
-        case .calm: ["Starting route guidance. Enjoy the drive.", "Let's begin. Take it easy."]
+        case .bossy: ["Alright.\(p(300)) Let's go.\(p(200)) \(s("Keep up."))",
+                      "Eyes on the road.\(p(300)) I've got the directions."]
+        case .sweet: ["Okay love,\(p(250)) let's go!\(p(300)) I'll guide you all the way.",
+                      "Ready when you are,\(p(200)) sweetie!"]
+        case .bestie: ["Okay babe,\(p(200)) road trip!\(p(300)) Let's go.",
+                       "Seatbelt on?\(p(300)) Let's slay this drive."]
+        case .calm: ["Starting route guidance.\(p(400)) Enjoy the drive.",
+                     "Let's begin.\(p(400)) Take it easy."]
         }
     }
 
     private var arrivalLines: [String] {
         switch self {
-        case .bossy: ["We're here. You're welcome.", "Destination reached. Told you I'd get you here."]
-        case .sweet: ["Yay, you made it! So proud of you!", "We're here! You did amazing."]
-        case .bestie: ["Okay we're here, go slay!", "And we've arrived. Iconic."]
-        case .calm: ["You have arrived. Enjoy.", "You've reached your destination. Take care."]
+        case .bossy: ["We're here.\(p(400)) You're welcome.",
+                      "Destination reached.\(p(300)) Told you I'd get you here."]
+        case .sweet: ["Yay,\(p(200)) you made it!\(p(300)) So proud of you!",
+                      "We're here!\(p(300)) You did amazing."]
+        case .bestie: ["Okay we're here,\(p(250)) go slay!",
+                       "And we've arrived.\(p(400)) Iconic."]
+        case .calm: ["You have arrived.\(p(400)) Enjoy.",
+                     "You've reached your destination.\(p(300)) Take care."]
         }
     }
 
     /// A maneuver that's coming up, e.g. "In 200 meters, turn left onto Main Street."
     private func upcoming(_ instruction: String, in distance: String?) -> String {
         guard let distance else { return now(instruction) }
-        let action = lowercasingFirst(instruction)
+        let full = SSML.escape(instruction)
+        let action = SSML.escape(lowercasingFirst(instruction))
+        let d = SSML.escape(distance)
         let options: [String] = switch self {
-        case .bossy: ["In \(distance), \(action). Don't miss it.", "\(instruction) in \(distance). No excuses."]
-        case .sweet: ["In \(distance), \(action), sweetie.", "Okay love, in \(distance), \(action)."]
-        case .bestie: ["Babe! In \(distance), \(action). Trust me.", "Okay so in \(distance), \(action)."]
-        case .calm: ["In \(distance), \(action).", "In about \(distance), \(action)."]
+        case .bossy: ["In \(d),\(p(150)) \(action).\(p(300)) \(s("Don't")) miss it.",
+                      "\(full) in \(d).\(p(300)) No excuses."]
+        case .sweet: ["In \(d),\(p(200)) \(action),\(p(150)) sweetie.",
+                      "Okay love,\(p(250)) in \(d),\(p(150)) \(action)."]
+        case .bestie: ["\(s("Babe!"))\(p(300)) In \(d),\(p(150)) \(action).\(p(250)) Trust me.",
+                       "Okay so,\(p(200)) in \(d),\(p(150)) \(action)."]
+        case .calm: ["In \(d),\(p(200)) \(action).",
+                     "In about \(d),\(p(200)) \(action)."]
         }
-        return options.randomElement() ?? "In \(distance), \(action)."
+        return options.randomElement() ?? "In \(d), \(action)."
     }
 
     /// A maneuver happening right now.
     private func now(_ instruction: String) -> String {
-        let action = lowercasingFirst(instruction)
+        let full = SSML.escape(instruction)
+        let action = SSML.escape(lowercasingFirst(instruction))
         let options: [String] = switch self {
-        case .bossy: ["\(instruction). Now.", "\(instruction). Go."]
-        case .sweet: ["\(instruction), sweetie.", "Now, \(action) for me."]
-        case .bestie: ["\(instruction), babe!", "Now! \(instruction)."]
-        case .calm: ["\(instruction).", "Now, \(action)."]
+        case .bossy: ["\(full).\(p(200)) \(s("Now."))",
+                      "\(full).\(p(200)) Go."]
+        case .sweet: ["\(full),\(p(150)) sweetie.",
+                      "Now,\(p(150)) \(action) for me."]
+        case .bestie: ["\(full),\(p(150)) babe!",
+                       "\(s("Now!"))\(p(200)) \(full)."]
+        case .calm: ["\(full).",
+                     "Now,\(p(200)) \(action)."]
         }
-        return options.randomElement() ?? instruction
+        return options.randomElement() ?? full
     }
 
     private func lowercasingFirst(_ text: String) -> String {
@@ -172,4 +196,37 @@ enum VoicePrompt {
     /// The current maneuver, as it happens.
     case maneuver(String)
     case arrived
+}
+
+/// The small SSML subset the personas use: pauses and stressed words.
+enum SSML {
+    static func pause(_ milliseconds: Int) -> String {
+        "<break time=\"\(milliseconds)ms\"/>"
+    }
+
+    static func stress(_ text: String) -> String {
+        "<emphasis level=\"strong\">\(escape(text))</emphasis>"
+    }
+
+    /// Wraps persona markup into a full SSML document.
+    static func document(_ markup: String) -> String {
+        "<speak>\(markup)</speak>"
+    }
+
+    /// Street names can contain "&" or "<", which would break the markup.
+    static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    /// The same words without markup, for when the system rejects the SSML.
+    static func plainText(_ markup: String) -> String {
+        markup.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
 }
