@@ -23,10 +23,10 @@ enum MapType: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .standard: "map"
-        case .muted: "map.circle"
-        case .hybrid: "square.2.layers.3d"
-        case .satellite: "globe.americas.fill"
+        case .standard: "map-trifold"
+        case .muted: "circle-half"
+        case .hybrid: "stack"
+        case .satellite: "globe-hemisphere-west"
         }
     }
 }
@@ -47,10 +47,10 @@ enum TransportMode: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .driving: "car.fill"
-        case .walking: "figure.walk"
+        case .driving: "car"
+        case .walking: "person-simple-walk"
         case .cycling: "bicycle"
-        case .transit: "tram.fill"
+        case .transit: "tram"
         }
     }
 
@@ -94,33 +94,8 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .restaurant: "fork.knife"
-        case .cafe: "cup.and.saucer.fill"
-        case .gasStation: "fuelpump.fill"
-        case .evCharger: "bolt.car.fill"
-        case .parking: "parkingsign"
-        case .hotel: "bed.double.fill"
-        case .grocery: "cart.fill"
-        case .pharmacy: "pills.fill"
-        case .hospital: "cross.fill"
-        case .atm: "banknote.fill"
-        case .park: "tree.fill"
-        }
-    }
-
-    /// Mirrors the hues Apple Maps uses for these categories, so pins and rows read the same.
-    var color: Color {
-        switch self {
-        case .restaurant, .cafe: .orange
-        case .gasStation, .parking: .blue
-        case .evCharger, .atm, .park: .green
-        case .hotel: .purple
-        case .grocery: .yellow
-        case .pharmacy, .hospital: .red
-        }
-    }
+    /// Same emoji the map shows for this kind of place.
+    var emoji: String { PlaceIcons.kinds[mkCategory]?.emoji ?? "📍" }
 
     var mkCategory: MKPointOfInterestCategory {
         switch self {

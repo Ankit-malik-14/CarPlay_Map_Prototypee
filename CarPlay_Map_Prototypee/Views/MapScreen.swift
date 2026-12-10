@@ -20,6 +20,7 @@ struct MapScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
+    @Environment(\.clayPalette) private var palette
 
     private var showsPlaceIcons: Bool {
         model.showsPointsOfInterest && model.mapType != .satellite
@@ -62,6 +63,8 @@ struct MapScreen: View {
         .overlay(alignment: .top) { topOverlay }
         .sheet(isPresented: .constant(true)) {
             PanelHost()
+                .presentationBackground(palette.wash)
+                .presentationCornerRadius(38)
                 .presentationDetents(model.detents, selection: $model.detent)
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 .presentationContentInteraction(.scrolls)
@@ -153,8 +156,8 @@ struct MapScreen: View {
 
         ForEvery(savedPlaces) { saved in
             MapViewAnnotation(coordinate: saved.coordinate) {
-                PlacePin(glyph: .symbol("star.fill"), name: saved.name, accessibilityCategory: "Saved place",
-                         tint: .yellow, showsLabel: true)
+                PlacePin(glyph: .symbol("star-fill"), name: saved.name, accessibilityCategory: "Saved place",
+                         tint: palette.accent, showsLabel: true)
                     .onTapGesture { Task { await model.open(saved) } }
             }
             .variableAnchors(Self.iconCentered)
@@ -164,8 +167,8 @@ struct MapScreen: View {
 
         if let pin = model.droppedPin {
             MapViewAnnotation(coordinate: pin) {
-                PlacePin(glyph: .symbol("mappin"), name: "Dropped Pin", accessibilityCategory: "Dropped pin",
-                         tint: .red, isSelected: true)
+                PlacePin(glyph: .symbol("map-pin"), name: "Dropped Pin", accessibilityCategory: "Dropped pin",
+                         tint: palette.accent, isSelected: true)
             }
             .variableAnchors(Self.iconCentered)
             .allowOverlap(true)
@@ -204,11 +207,11 @@ struct MapScreen: View {
     }
 
     /// Mapbox requires its logo and attribution to stay visible: keep them above the
-    /// collapsed sheet. Scale bar and compass go top-left, clear of our control column.
+    /// collapsed sheet. No scale bar; the compass (shown only when rotated) sits top-left.
     private var ornaments: OrnamentOptions {
         OrnamentOptions(
-            scaleBar: ScaleBarViewOptions(position: .topLeading, margins: CGPoint(x: 16, y: 8)),
-            compass: CompassViewOptions(position: .topLeading, margins: CGPoint(x: 16, y: 40)),
+            scaleBar: ScaleBarViewOptions(visibility: .hidden),
+            compass: CompassViewOptions(position: .topLeading, margins: CGPoint(x: 16, y: 8)),
             logo: LogoViewOptions(position: .bottomLeading, margins: CGPoint(x: 20, y: 100)),
             attributionButton: AttributionButtonOptions(position: .bottomTrailing, margins: CGPoint(x: 20, y: 100))
         )
@@ -217,16 +220,13 @@ struct MapScreen: View {
     // MARK: - Floating controls
 
     private var controls: some View {
-        VStack(spacing: 8) {
-            Button("Map Options", systemImage: model.mapType.symbol) { model.isShowingSettings = true }
-                .mapOverlayButton()
-            Button("Show My Location", systemImage: "location.fill", action: model.followUser)
-                .mapOverlayButton()
-            Button(model.isPitched ? "Flat Map" : "3D Map", systemImage: model.isPitched ? "map" : "view.3d",
-                   action: model.togglePitch)
-                .mapOverlayButton()
-            Button(model.isMeasuring ? "Stop Measuring" : "Measure", systemImage: "ruler", action: model.toggleMeasuring)
-                .mapOverlayButton(activeTint: model.isMeasuring ? .orange : nil)
+        VStack(spacing: 12) {
+            ClayIconButton("Map Options", icon: model.mapType.symbol) { model.isShowingSettings = true }
+            ClayIconButton("Show My Location", icon: "navigation-arrow", action: model.followUser)
+            ClayIconButton(model.isPitched ? "Flat Map" : "3D Map", icon: model.isPitched ? "map-trifold" : "cube",
+                           action: model.togglePitch)
+            ClayIconButton(model.isMeasuring ? "Stop Measuring" : "Measure", icon: "ruler",
+                           fill: model.isMeasuring ? .accent : .surface, action: model.toggleMeasuring)
         }
         .padding(.trailing, 16)
         .padding(.top, 8)
@@ -239,14 +239,15 @@ struct MapScreen: View {
                 ManeuverBanner()
             } else if model.isMeasuring {
                 MeasureHUD()
-                    .padding(.trailing, 72) // clear the control column
+                    .padding(.trailing, ClaySize.control + 24) // clear the control column
             }
             if let toast = model.toast {
                 Text(toast)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .glassEffect(in: .capsule)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: ClaySize.button)
+                    .clay(cornerRadius: ClaySize.button / 2, depth: 0.8)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .task(id: toast) {
                         try? await Task.sleep(for: .seconds(3))
@@ -260,27 +261,11 @@ struct MapScreen: View {
     }
 }
 
-private extension View {
-    func mapOverlayCircle(activeTint: Color? = nil) -> some View {
-        frame(width: 50, height: 50)
-            .glassEffect(activeTint.map { .regular.tint($0).interactive() } ?? .regular.interactive(), in: .circle)
-    }
-
-    func mapOverlayButton(activeTint: Color? = nil) -> some View {
-        labelStyle(.iconOnly)
-            .font(.title3)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // fixed-size circle; system map controls cap the same way
-            .foregroundStyle(activeTint == nil ? Color.primary : .white)
-            .buttonStyle(.plain)
-            .mapOverlayCircle(activeTint: activeTint)
-            .contentShape(.circle)
-    }
-}
-
 // MARK: - Sheet content
 
 private struct PanelHost: View {
     @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         @Bindable var model = model
@@ -296,6 +281,8 @@ private struct PanelHost: View {
         .animation(.smooth, value: model.panel)
         .sheet(isPresented: $model.isShowingSettings) {
             MapSettingsView()
+                .presentationBackground(palette.wash)
+                .presentationCornerRadius(38)
                 .presentationDetents([.medium, .large])
         }
         .mapItemDetailSheet(item: $model.appleDetailItem)
@@ -306,43 +293,44 @@ private struct PanelHost: View {
 
 private struct MeasureHUD: View {
     @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         let points = model.measurePoints
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             if points.count < 2 {
-                Label("Tap the map to add points", systemImage: "hand.tap")
-                    .font(.subheadline.weight(.semibold))
+                SoftLabel("Tap the map to add points", icon: "hand-tap")
+                    .font(.subheadline.weight(.bold))
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
                     measurement("Distance", Format.distance(Geo.pathLength(points)))
                     if points.count >= 3 {
                         measurement("Area", Format.area(Geo.area(of: points)))
                     }
                 }
             }
-            HStack(spacing: 8) {
-                Button("Undo", systemImage: "arrow.uturn.backward") { model.measurePoints.removeLast() }
+            HStack(spacing: 10) {
+                ClayIconButton("Undo", icon: "arrow-counter-clockwise") { model.measurePoints.removeLast() }
                     .disabled(points.isEmpty)
-                Button("Clear", systemImage: "trash") { model.measurePoints.removeAll() }
+                ClayIconButton("Clear", icon: "trash") { model.measurePoints.removeAll() }
                     .disabled(points.isEmpty)
                 Spacer(minLength: 0)
-                Button("Done") { model.toggleMeasuring() }
-                    .buttonStyle(.glassProminent)
-                    .tint(.orange)
+                Button { model.toggleMeasuring() } label: {
+                    Text("Done").padding(.horizontal, 20).frame(height: ClaySize.button)
+                }
+                .buttonStyle(.clay(.accent))
             }
-            .buttonStyle(.glass)
-            .controlSize(.small)
         }
+        .foregroundStyle(palette.ink)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(in: .rect(cornerRadius: 24))
+        .clay()
     }
 
     private func measurement(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft)
+            Text(value).font(.title3.weight(.heavy)).monospacedDigit().foregroundStyle(palette.ink)
         }
         .accessibilityElement(children: .combine)
     }

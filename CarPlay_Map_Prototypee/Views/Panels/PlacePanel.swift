@@ -15,6 +15,7 @@ struct PlacePanel: View {
     @Environment(LocationService.self) private var location
     @Environment(GeofenceMonitor.self) private var geofences
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.clayPalette) private var palette
     @Query private var savedPlaces: [SavedPlace]
 
     var body: some View {
@@ -30,16 +31,16 @@ struct PlacePanel: View {
                     more(for: place)
                         .padding(.horizontal, 20)
                 }
-                .padding(.bottom, 24)
+                .padding(.bottom, 28)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
     }
 
     private func subtitle(for place: MKMapItem) -> String {
-        let category = PlaceCategory(place.pointOfInterestCategory)?.label
+        let kind = "\(PlaceIcons.emoji(for: place, theme: .classic)) \(PlaceIcons.label(for: place))"
         let distance = location.location.map { "\(Format.distance($0.distance(from: place.location))) away" }
-        return [category, distance].compactMap { $0 }.joined(separator: " · ")
+        return [kind, distance].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: Actions
@@ -48,18 +49,19 @@ struct PlacePanel: View {
         let saved = savedMatch(for: place)
         let name = place.name ?? "Pin"
         let alertOn = geofences.contains(name)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 10) {
             Button(action: model.showDirections) {
-                ActionLabel(title: "Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill")
+                ActionLabel(title: "Directions", icon: "signpost")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.clay(.accent, shape: .rounded))
 
             Button {
                 toggleSaved(place, existing: saved)
             } label: {
-                ActionLabel(title: saved == nil ? "Save" : "Saved", symbol: saved == nil ? "star" : "star.fill")
+                ActionLabel(title: saved == nil ? "Save" : "Saved", icon: saved == nil ? "star" : "star-fill",
+                            isOn: saved != nil)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.clay(shape: .rounded))
 
             Button {
                 Task {
@@ -67,26 +69,24 @@ struct PlacePanel: View {
                         await geofences.remove(name)
                     } else {
                         await geofences.add(name: name, center: place.location.coordinate)
-                        model.toast = "Arrival alert on while the app is open"
+                        model.toast = "Arrival alert on while the app is open 🔔"
                     }
                 }
             } label: {
-                ActionLabel(title: alertOn ? "Alert On" : "Alert", symbol: alertOn ? "bell.fill" : "bell")
+                ActionLabel(title: alertOn ? "Alert on" : "Alert", icon: alertOn ? "bell-ringing" : "bell", isOn: alertOn)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.clay(shape: .rounded))
 
             if let url = model.shareURL {
                 ShareLink(item: url,
                           subject: Text(name),
                           message: Text(Format.address(of: place) ?? name),
-                          preview: SharePreview(name, image: model.snapshot ?? Image(systemName: "map"))) {
-                    ActionLabel(title: "Share", symbol: "square.and.arrow.up")
+                          preview: SharePreview(name, image: model.snapshot ?? Image("soft-map-trifold"))) {
+                    ActionLabel(title: "Share", icon: "export")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.clay(shape: .rounded))
             }
         }
-        .buttonBorderShape(.roundedRectangle(radius: 12))
-        .controlSize(.large)
         .sensoryFeedback(.success, trigger: saved != nil) { _, isSaved in isSaved }
     }
 
@@ -106,7 +106,7 @@ struct PlacePanel: View {
                                        address: Format.address(of: place),
                                        coordinate: place.location.coordinate,
                                        placeID: place.identifier?.rawValue))
-        model.toast = "Saved to your places"
+        model.toast = "Saved to your places 💖"
     }
 
     // MARK: Look Around
@@ -116,14 +116,17 @@ struct PlacePanel: View {
         if let scene = model.lookAroundScene {
             LookAroundPreview(initialScene: scene)
                 .frame(height: 180)
-                .clipShape(.rect(cornerRadius: 16))
+                .clipShape(.rect(cornerRadius: ClaySize.cardRadius, style: .continuous))
+                .padding(5)
+                .clay(cornerRadius: ClaySize.cardRadius + 5)
                 .overlay(alignment: .bottomLeading) {
-                    Label("Look Around", systemImage: "binoculars.fill")
-                        .font(.caption.weight(.semibold))
+                    SoftLabel("Look Around", icon: "binoculars", size: ClaySize.iconSmall)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.ink)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: .capsule)
-                        .padding(12)
+                        .frame(height: 32)
+                        .clay(cornerRadius: 16, depth: 0.4)
+                        .padding(16)
                         .allowsHitTesting(false)
                 }
                 .padding(.horizontal, 20)
@@ -135,95 +138,100 @@ struct PlacePanel: View {
     private func details(for place: MKMapItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let address = place.address?.fullAddress {
-                DetailRow(title: "Address", value: address)
+                DetailRow(icon: "map-pin-area", title: "Address", value: address)
             }
             if let phone = place.phoneNumber, let url = URL(string: "tel:\(phone.filter { !$0.isWhitespace })") {
-                Divider()
-                DetailRow(title: "Phone", value: phone, url: url)
+                DetailRow(icon: "phone", title: "Phone", value: phone, url: url)
             }
             if let website = place.url {
-                Divider()
-                DetailRow(title: "Website", value: website.host() ?? website.absoluteString, url: website)
+                DetailRow(icon: "globe-hemisphere-west", title: "Website", value: website.host() ?? website.absoluteString, url: website)
             }
-            Divider()
             let coordinate = place.location.coordinate
-            DetailRow(title: "Coordinates",
+            DetailRow(icon: "map-pin", title: "Coordinates",
                       value: "\(coordinate.latitude.formatted(.number.precision(.fractionLength(5)))), \(coordinate.longitude.formatted(.number.precision(.fractionLength(5))))")
                 .textSelection(.enabled)
         }
-        .padding(.horizontal, 16)
-        .background(.background.secondary, in: .rect(cornerRadius: 16))
+        .padding(.vertical, 6)
+        .clay()
     }
 
     private func more(for place: MKMapItem) -> some View {
-        VStack(spacing: 0) {
-            MoreRow(title: "3D Flyover", symbol: "rotate.3d", action: model.startFlyover)
-            Divider().padding(.leading, 52)
+        VStack(spacing: 10) {
+            MoreRow(title: "3D Flyover", icon: "cube-focus", action: model.startFlyover)
             if place.identifier != nil {
-                MoreRow(title: "Apple Place Card", symbol: "info.circle") { model.appleDetailItem = place }
-                Divider().padding(.leading, 52)
+                MoreRow(title: "Apple Place Card", icon: "info") { model.appleDetailItem = place }
             }
-            MoreRow(title: "Open in Apple Maps", symbol: "map", action: model.openInAppleMaps)
+            MoreRow(title: "Open in Apple Maps", icon: "map-trifold", action: model.openInAppleMaps)
         }
-        .background(.background.secondary, in: .rect(cornerRadius: 16))
     }
 }
 
+/// Icon over a short label, the content of every action tile.
 private struct ActionLabel: View {
     let title: String
-    let symbol: String
+    let icon: String
+    var isOn = false
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(systemName: symbol).font(.body.weight(.semibold))
-            Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            SoftIcon(icon, size: ClaySize.iconLarge)
+                .foregroundStyle(isOn ? palette.accentInk : palette.ink)
+            Text(title).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundStyle(palette.ink)
+        .frame(maxWidth: .infinity, minHeight: ClaySize.tile)
     }
 }
 
 private struct DetailRow: View {
+    let icon: String
     let title: String
     let value: String
     var url: URL?
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            if let url {
-                Link(value, destination: url)
-            } else {
-                Text(value)
+        HStack(alignment: .top, spacing: 12) {
+            SoftIcon(icon)
+                .foregroundStyle(palette.inkSoft)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft)
+                if let url {
+                    Link(value, destination: url)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(palette.accentInk)
+                } else {
+                    Text(value).foregroundStyle(palette.ink)
+                }
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct MoreRow: View {
     let title: String
-    let symbol: String
+    let icon: String
     let action: () -> Void
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
-                Image(systemName: symbol)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.tint)
-                    .frame(width: 24)
-                Text(title).foregroundStyle(.primary)
+            HStack(spacing: 12) {
+                IconBubble(icon: icon)
+                Text(title).font(.body.weight(.semibold))
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                SoftIcon("caret-right", size: ClaySize.iconSmall)
+                    .foregroundStyle(palette.inkSoft)
             }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 48)
-            .contentShape(.rect)
+            .padding(.horizontal, 12)
+            .frame(minHeight: ClaySize.tile)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.clay(shape: .rounded))
     }
 }

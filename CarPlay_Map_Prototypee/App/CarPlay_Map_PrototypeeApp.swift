@@ -14,6 +14,7 @@ struct CarPlay_Map_PrototypeeApp: App {
     @State private var location: LocationService
     @State private var model: MapModel
     @State private var geofences = GeofenceMonitor()
+    @AppStorage("mapTheme") private var theme: MapTheme = .classic
 
     init() {
         MapboxOptions.accessToken = MapboxToken.value
@@ -32,6 +33,9 @@ struct CarPlay_Map_PrototypeeApp: App {
                 .environment(model)
                 .environment(location)
                 .environment(geofences)
+                .fontDesign(.rounded) // soft, bubbly type everywhere
+                .environment(\.clayPalette, theme.clay) // the interface follows the map theme
+                .tint(theme.clay.accentInk)
         }
         .modelContainer(for: SavedPlace.self)
     }

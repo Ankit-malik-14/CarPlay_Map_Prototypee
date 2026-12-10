@@ -10,30 +10,29 @@ import MapKit
 
 struct DirectionsPanel: View {
     @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         @Bindable var model = model
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 18) {
             PanelHeader(title: "Directions",
-                        subtitle: "From My Location to \(model.place?.name ?? "destination")",
+                        subtitle: "From you to \(model.place?.name ?? "destination") 💫",
                         onClose: model.closeDirections)
 
             HStack(spacing: 8) {
-                Picker("Travel mode", selection: $model.transport) {
-                    ForEach(TransportMode.allCases) { mode in
-                        Label(mode.label, systemImage: mode.symbol).tag(mode)
-                    }
+                ForEach(TransportMode.allCases) { mode in
+                    ModeTile(mode: mode, isSelected: model.transport == mode) { model.transport = mode }
                 }
-                .pickerStyle(.segmented)
-
                 if model.transport == .driving {
                     Menu {
                         Toggle("Avoid Tolls", isOn: $model.avoidTolls)
                         Toggle("Avoid Highways", isOn: $model.avoidHighways)
                     } label: {
-                        Label("Route Options", systemImage: "slider.horizontal.3")
+                        SoftLabel("Route Options", icon: "sliders-horizontal")
                             .labelStyle(.iconOnly)
-                            .frame(width: 44, height: 32)
+                            .foregroundStyle(palette.ink)
+                            .frame(width: ClaySize.control, height: ClaySize.control)
+                            .clayCircle(depth: 0.6)
                     }
                     .menuActionDismissBehavior(.disabled)
                 }
@@ -51,16 +50,11 @@ struct DirectionsPanel: View {
     private var content: some View {
         if model.isRouting {
             ProgressView()
+                .tint(palette.accentInk)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = model.routeError {
-            ContentUnavailableView {
-                Label(error, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-            } description: {
-                Text(model.routeErrorHint ?? "")
-            } actions: {
-                Button("Try Again", action: model.requestRoutes)
-                    .buttonStyle(.bordered)
-            }
+            ClayEmptyState(icon: "path", title: error, message: model.routeErrorHint ?? "",
+                           action: ("Try again", model.requestRoutes))
         } else if let eta = model.transitETA {
             transitCard(eta: eta)
         } else {
@@ -79,6 +73,7 @@ struct DirectionsPanel: View {
                     }
                 }
                 .padding(.horizontal, 20)
+                .padding(.vertical, 6)
                 .padding(.bottom, 24)
             }
         }
@@ -89,18 +84,41 @@ struct DirectionsPanel: View {
             Text(Format.duration(eta))
                 .font(.title.weight(.bold))
                 .monospacedDigit()
-            Text("Estimated by public transit. Step-by-step transit directions open in Apple Maps.")
+                .foregroundStyle(palette.ink)
+            Text("Estimated by public transit 🚋 Step-by-step transit directions open in Apple Maps.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.inkSoft)
             Button(action: model.openInAppleMaps) {
-                Label("Open in Apple Maps", systemImage: "map.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                SoftLabel("Open in Apple Maps", icon: "map-trifold")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: ClaySize.button)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.clay(.accent))
         }
-        .padding(16)
-        .background(.background.secondary, in: .rect(cornerRadius: 16))
+        .padding(18)
+        .clay()
         .padding(.horizontal, 20)
+    }
+}
+
+/// One travel mode; the chosen one takes the theme accent.
+private struct ModeTile: View {
+    let mode: TransportMode
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                SoftIcon(mode.symbol)
+                Text(mode.label).font(.caption2.weight(.bold))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: ClaySize.chip)
+        }
+        .buttonStyle(.clay(isSelected ? .accent : .surface, shape: .rounded))
+        .accessibilityLabel(mode.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -110,6 +128,7 @@ private struct RouteCard: View {
     let isFastest: Bool
     let onSelect: () -> Void
     let onGo: () -> Void
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         HStack(spacing: 16) {
@@ -117,41 +136,42 @@ private struct RouteCard: View {
                 Text(Format.duration(route.expectedTravelTime))
                     .font(.title2.weight(.bold))
                     .monospacedDigit()
+                    .foregroundStyle(palette.ink)
                 Text("\(Format.distance(route.distance)) · via \(route.name)")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.inkSoft)
                     .lineLimit(1)
                 if isFastest {
-                    Text("Fastest route")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
+                    Text("Fastest route ⚡️")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.accentInk)
                 }
                 if route.hasTolls {
-                    Label("Tolls", systemImage: "dollarsign.circle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SoftLabel("Tolls", icon: "currency-circle-dollar", size: ClaySize.iconSmall)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.inkSoft)
                 }
                 ForEach(route.advisoryNotices, id: \.self) { notice in
-                    Label(notice, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SoftLabel(notice, icon: "warning", size: ClaySize.iconSmall)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.inkSoft)
                 }
             }
             Spacer(minLength: 0)
-            Button("GO", action: onGo)
-                .font(.headline)
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
+            Button(action: onGo) {
+                Text("GO")
+                    .font(.headline.weight(.heavy))
+                    .frame(width: 64, height: ClaySize.button)
+            }
+            .buttonStyle(.clay(.accent))
         }
         .padding(16)
-        .background(.background.secondary, in: .rect(cornerRadius: 16))
+        .clay()
         .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+            RoundedRectangle(cornerRadius: ClaySize.cardRadius, style: .continuous)
+                .strokeBorder(isSelected ? palette.accent : .clear, lineWidth: 3)
         }
-        .contentShape(.rect(cornerRadius: 16))
+        .contentShape(.rect(cornerRadius: ClaySize.cardRadius))
         .onTapGesture(perform: onSelect)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction(named: "Start navigation", onGo)

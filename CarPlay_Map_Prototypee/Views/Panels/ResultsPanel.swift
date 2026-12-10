@@ -9,6 +9,7 @@ import MapKit
 struct ResultsPanel: View {
     @Environment(MapModel.self) private var model
     @Environment(LocationService.self) private var location
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,26 +19,24 @@ struct ResultsPanel: View {
 
             if model.isSearching {
                 ProgressView()
+                    .tint(palette.accentInk)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.searchFailed {
-                ContentUnavailableView {
-                    Label("Couldn't Search", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text("Check your connection, then try again.")
-                } actions: {
-                    Button("Try Again", action: model.retrySearch)
-                        .buttonStyle(.bordered)
-                }
+                ClayEmptyState(icon: "wifi-slash", title: "Couldn't search",
+                               message: "Check your connection, then try again.",
+                               action: ("Try again", model.retrySearch))
             } else if model.searchResults.isEmpty {
-                ContentUnavailableView("No Results",
-                                       systemImage: "magnifyingglass",
-                                       description: Text("Try another search, or move the map to a different area."))
+                ClayEmptyState(icon: "magnifying-glass", title: "No results",
+                               message: "Try another search, or move the map to a different area.")
             } else {
                 List(Array(model.searchResults.enumerated()), id: \.offset) { _, item in
                     Button { model.show(item) } label: { row(item) }
+                        .buttonStyle(SquishStyle())
+                        .clayListRow()
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .contentMargins(.top, 8, for: .scrollContent)
             }
         }
     }
@@ -47,24 +46,54 @@ struct ResultsPanel: View {
     }
 
     private func row(_ item: MKMapItem) -> some View {
-        let category = PlaceCategory(item.pointOfInterestCategory)
-        return HStack(spacing: 12) {
-            RowIcon(symbol: category?.symbol ?? "mappin", color: category?.color ?? .red)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name ?? "Unknown Place")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text(detail(for: item))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+        ClayRow {
+            EmojiBubble(emoji: PlaceIcons.emoji(for: item, theme: .classic))
+        } content: {
+            Text(item.name ?? "Unknown Place")
+                .font(.headline)
+                .foregroundStyle(palette.ink)
+            Text(detail(for: item))
+                .font(.subheadline)
+                .foregroundStyle(palette.inkSoft)
+                .lineLimit(1)
         }
-        .padding(.vertical, 4)
     }
 
     private func detail(for item: MKMapItem) -> String {
         let distance = location.location.map { Format.distance($0.distance(from: item.location)) }
         return [distance, Format.address(of: item)].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Empty / error state: a soft icon in a bubble, a short message, an optional action.
+struct ClayEmptyState: View {
+    let icon: String
+    let title: String
+    let message: String
+    var action: (title: String, run: () -> Void)?
+    @Environment(\.clayPalette) private var palette
+
+    var body: some View {
+        VStack(spacing: 14) {
+            IconBubble(icon: icon, size: 80)
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(palette.ink)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(palette.inkSoft)
+                .multilineTextAlignment(.center)
+            if let action {
+                Button(action: action.run) {
+                    Text(action.title)
+                        .padding(.horizontal, 24)
+                        .frame(height: ClaySize.button)
+                }
+                .buttonStyle(.clay(.accent))
+                .padding(.top, 4)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

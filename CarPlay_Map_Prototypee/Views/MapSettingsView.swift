@@ -10,52 +10,79 @@ import SwiftUI
 struct MapSettingsView: View {
     @Environment(MapModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.clayPalette) private var palette
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 12) {
-                        ForEach(MapType.allCases) { type in
-                            MapTypeTile(type: type, isSelected: model.mapType == type) {
-                                model.mapType = type
-                            }
-                        }
+        // unslop-anything-ignore unvirtualized-list -- a fixed handful of options, not a data list.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    Text("Your map 🎀")
+                        .font(.title2.weight(.heavy))
+                        .foregroundStyle(palette.ink)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Text("Done").padding(.horizontal, 20).frame(height: ClaySize.button)
                     }
-                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                    .buttonStyle(.clay(.accent))
                 }
 
-                Section("Theme") {
+                HStack(spacing: 8) {
+                    ForEach(MapType.allCases) { type in
+                        MapTypeTile(type: type, isSelected: model.mapType == type) { model.mapType = type }
+                    }
+                }
+
+                section("Theme") {
                     ForEach(MapTheme.allCases.filter { !$0.isFestive }) { option in
                         ThemeRow(theme: option, isSelected: theme == option) { theme = option }
                     }
                 }
 
-                Section("Festive") {
+                section("Festive ✨") {
                     ForEach(MapTheme.allCases.filter(\.isFestive)) { option in
                         ThemeRow(theme: option, isSelected: theme == option) { theme = option }
                     }
                 }
 
-                Section {
-                    Toggle("3D Buildings & Landmarks", isOn: $model.shows3D)
+                section("Details") {
+                    Toggle("3D buildings & landmarks", isOn: $model.shows3D)
                         .disabled(model.mapType == .satellite || model.mapType == .hybrid)
-                    Toggle("Place Icons", isOn: $model.showsPointsOfInterest)
+                        .clayToggleRow(palette)
+                    Toggle("Place emoji", isOn: $model.showsPointsOfInterest)
                         .disabled(model.mapType == .satellite)
-                } footer: {
-                    Text("Satellite imagery has no labels or place icons. Use Hybrid to see both.")
+                        .clayToggleRow(palette)
+                    Text("Satellite imagery has no labels or place emoji. Use Hybrid to see both.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.inkSoft)
+                        .padding(.horizontal, 4)
                 }
             }
-            .navigationTitle("Map")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .padding(20)
         }
+        .background(palette.wash)
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, 4)
+            content()
+        }
+    }
+}
+
+private extension View {
+    func clayToggleRow(_ palette: ClayPalette) -> some View {
+        font(.body.weight(.semibold))
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, 16)
+            .frame(minHeight: ClaySize.tile)
+            .clay(cornerRadius: ClaySize.controlRadius, depth: 0.6)
     }
 }
 
@@ -63,38 +90,32 @@ private struct ThemeRow: View {
     let theme: MapTheme
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 swatch
-                Text(theme.label).foregroundStyle(.primary)
+                Text(theme.label).font(.body.weight(.semibold))
                 Spacer()
                 if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.tint)
+                    SoftIcon("check").foregroundStyle(palette.accentInk)
                 }
             }
-            .contentShape(.rect)
+            .padding(.horizontal, 12)
+            .frame(minHeight: ClaySize.tile)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.clay(isSelected ? .accent : .surface, shape: .rounded))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// The theme's undertone and its deep hue as a split disc; Classic shows the plain map paper.
+    /// A preview of that theme's own accent, so each row shows what you'll get.
     private var swatch: some View {
-        ZStack {
-            Circle().fill(.white)
-            Circle().fill(theme.hue?.opacity(0.18) ?? Color(.systemGray5))
-            Circle()
-                .trim(from: 0.5, to: 1)
-                .fill(theme.hue ?? Color(.systemGray3))
-                .rotationEffect(.degrees(-45))
-        }
-        .frame(width: 36, height: 36)
-        .overlay(Circle().strokeBorder(.separator, lineWidth: 0.5))
-        .accessibilityHidden(true)
+        Circle()
+            .fill(theme.clay.accent)
+            .overlay(Circle().fill(theme.clay.accentInk).padding(11))
+            .frame(width: ClaySize.bubble, height: ClaySize.bubble)
+            .accessibilityHidden(true)
     }
 }
 
@@ -105,22 +126,15 @@ private struct MapTypeTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: type.symbol)
-                    .font(.title2)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(isSelected ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.quaternary),
-                                in: .rect(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2)
-                    }
-                Text(type.label)
-                    .font(.caption.weight(isSelected ? .semibold : .regular))
+            VStack(spacing: 4) {
+                SoftIcon(type.symbol, size: ClaySize.iconLarge)
+                Text(type.label).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isSelected ? Color.accentColor : .primary)
+            .frame(maxWidth: .infinity)
+            .frame(height: ClaySize.tile + 8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.clay(isSelected ? .accent : .surface, shape: .rounded))
+        .accessibilityLabel(type.label)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -23,17 +23,18 @@ enum Navigation {
         return index
     }
 
-    // shortcut: guesses the arrow from English instruction text; use step geometry for real turn icons.
+    // shortcut: guesses the arrow (a soft icon name) from English instruction text; use step
+    // geometry for real turn icons.
     static func symbol(for instruction: String) -> String {
         let text = instruction.lowercased()
-        if text.contains("arrive") || text.contains("destination") { return "flag.checkered" }
-        if text.contains("u-turn") { return "arrow.uturn.left" }
-        if text.contains("roundabout") { return "arrow.triangle.turn.up.right.circle" }
-        if text.contains("slight left") || text.contains("keep left") { return "arrow.up.left" }
-        if text.contains("slight right") || text.contains("keep right") { return "arrow.up.right" }
-        if text.contains("left") { return "arrow.turn.up.left" }
-        if text.contains("right") { return "arrow.turn.up.right" }
-        return "arrow.up"
+        if text.contains("arrive") || text.contains("destination") { return "flag-checkered" }
+        if text.contains("u-turn") { return "arrow-u-up-left" }
+        if text.contains("roundabout") { return "arrows-clockwise" }
+        if text.contains("slight left") || text.contains("keep left") { return "arrow-up-left" }
+        if text.contains("slight right") || text.contains("keep right") { return "arrow-up-right" }
+        if text.contains("left") { return "arrow-bend-up-left" }
+        if text.contains("right") { return "arrow-bend-up-right" }
+        return "arrow-up"
     }
 
     #if DEBUG
@@ -45,8 +46,8 @@ enum Navigation {
         assert(advancedStepIndex(1, location: CLLocation(latitude: 0, longitude: 0.0003), endpoints: points) == 1, "must not go backwards")
         assert(advancedStepIndex(0, location: CLLocation(latitude: 1, longitude: 1), endpoints: points) == 0)
         assert(advancedStepIndex(0, location: CLLocation(latitude: 0, longitude: 0), endpoints: []) == 0)
-        assert(symbol(for: "Turn right onto Main St") == "arrow.turn.up.right")
-        assert(symbol(for: "Keep left at the fork") == "arrow.up.left")
+        assert(symbol(for: "Turn right onto Main St") == "arrow-bend-up-right")
+        assert(symbol(for: "Keep left at the fork") == "arrow-up-left")
 
         // ~111 m square at the equator ≈ 12,300 m².
         let square = [CLLocationCoordinate2D(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.001),

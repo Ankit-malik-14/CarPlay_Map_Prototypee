@@ -7,50 +7,44 @@
 
 import SwiftUI
 
-/// The screen's signature element: one large, glanceable instruction.
+/// The screen's signature element: one large, glanceable instruction on the accent card.
 struct ManeuverBanner: View {
     @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         let arrived = model.hasArrived
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 16) {
-                Image(systemName: arrived ? "flag.checkered" : Navigation.symbol(for: model.currentInstruction))
-                    .font(.largeTitle.weight(.bold))
-                    .imageScale(.large)
-                    .frame(minWidth: 56)
-                    .contentTransition(.symbolEffect(.replace))
+                SoftIcon(arrived ? "flag-checkered" : Navigation.symbol(for: model.currentInstruction), size: 36)
+                    .frame(width: ClaySize.tile, height: ClaySize.tile)
+                    .clayCircle(depth: 0.6)
                 VStack(alignment: .leading, spacing: 2) {
                     if !arrived, let distance = model.distanceToNextManeuver {
                         Text(Format.distance(distance))
-                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .font(.largeTitle.weight(.heavy))
                             .monospacedDigit()
                             .contentTransition(.numericText())
                     }
-                    Text(arrived ? "You have arrived" : model.currentInstruction)
-                        .font(.title3.weight(.semibold))
+                    Text(arrived ? "You made it! 🎉" : model.currentInstruction)
+                        .font(.title3.weight(.bold))
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(16)
 
             if !arrived, let next = model.nextInstruction {
                 HStack(spacing: 8) {
                     Text("Then")
-                    Image(systemName: Navigation.symbol(for: next))
+                    SoftIcon(Navigation.symbol(for: next), size: ClaySize.iconSmall)
                 }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.black.opacity(0.2))
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(palette.inkSoft)
             }
         }
-        .foregroundStyle(.white)
-        .background(Color.accentColor.gradient, in: .rect(cornerRadius: 24))
-        .clipShape(.rect(cornerRadius: 24))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+        .foregroundStyle(palette.ink)
+        .padding(16)
+        .clay(palette.accent, cornerRadius: 28)
         .animation(.smooth, value: model.stepIndex)
         .accessibilityElement(children: .combine)
     }
@@ -58,52 +52,45 @@ struct ManeuverBanner: View {
 
 struct NavigationPanel: View {
     @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
 
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 16) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 if let time = model.remainingTime {
                     Text(Date.now.addingTimeInterval(time), format: .dateTime.hour().minute())
-                        .font(.title2.weight(.bold))
+                        .font(.title2.weight(.heavy))
                         .monospacedDigit()
+                        .foregroundStyle(palette.ink)
                     Text("arrival")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.inkSoft)
                 }
             }
             if let time = model.remainingTime, let distance = model.remainingDistance {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Format.duration(time)).font(.headline).monospacedDigit()
-                    Text(Format.distance(distance)).font(.caption).foregroundStyle(.secondary)
+                    Text(Format.duration(time)).font(.headline).monospacedDigit().foregroundStyle(palette.ink)
+                    Text(Format.distance(distance)).font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft)
                 }
             }
             Spacer(minLength: 0)
 
-            Button(model.voiceGuidance ? "Mute Voice" : "Unmute Voice",
-                   systemImage: model.voiceGuidance ? "speaker.wave.2.fill" : "speaker.slash.fill") {
+            ClayIconButton(model.voiceGuidance ? "Mute Voice" : "Unmute Voice",
+                           icon: model.voiceGuidance ? "speaker-high" : "speaker-slash") {
                 model.voiceGuidance.toggle()
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
+            ClayIconButton("Recenter", icon: "navigation-arrow", action: model.recenterNavigation)
 
-            Button("Recenter", systemImage: "location.north.line.fill", action: model.recenterNavigation)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-
-            Button("End", action: model.endNavigation)
-                .font(.headline)
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
+            Button(action: model.endNavigation) {
+                Text("End")
+                    .font(.headline.weight(.heavy))
+                    .frame(width: 64, height: ClaySize.button)
+            }
+            .buttonStyle(.clay(.destructive))
         }
         .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.top, 26)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }

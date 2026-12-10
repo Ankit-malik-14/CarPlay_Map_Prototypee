@@ -18,6 +18,7 @@ struct PlacePin: View {
     var showsLabel = false
     var isSelected = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.clayPalette) private var palette
 
     static let size: CGFloat = 30
 
@@ -49,12 +50,15 @@ struct PlacePin: View {
     private var badge: some View {
         switch glyph {
         case .symbol(let name):
-            Image(systemName: name)
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.white)
+            // Soft icon (asset "soft-<name>") in a little clay bubble.
+            Image("soft-\(name)")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .padding(7)
+                .foregroundStyle(palette.ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(tint.gradient, in: .circle)
-                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                .clayCircle(tint, depth: 0.4)
         case .emoji(let emoji):
             // Bare emoji, no badge; the pin's shadow keeps it readable on any map color.
             Text(emoji)
@@ -66,10 +70,12 @@ struct PlacePin: View {
 
 /// Small dot for measuring points.
 struct MeasureDot: View {
+    @Environment(\.clayPalette) private var palette
+
     var body: some View {
         Circle()
             .fill(.white)
-            .stroke(.orange, lineWidth: 3)
+            .stroke(palette.accentInk, lineWidth: 3)
             .frame(width: 14, height: 14)
             .accessibilityHidden(true)
     }
