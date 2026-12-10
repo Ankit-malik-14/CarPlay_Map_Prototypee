@@ -18,6 +18,13 @@
         "up-to-next-major-version": "11.36.1",
       },
     },
+    {
+      "kind": "remote",
+      "repository": "https://github.com/google-ai-edge/mediapipe",
+      "version": {
+        "version": "1.3.0",
+      },
+    },
   ],
   "files": [
     { "kind": "folder", "path": "CarPlay_Map_Prototypee", "target-membership": [ "CarPlay_Map_Prototypee" ] },
@@ -44,6 +51,11 @@
         {
           "package": "mapbox-maps-ios",
           "product-name": "MapboxMaps",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "mediapipe",
+          "product-name": "MediaPipeTasksAudio",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],

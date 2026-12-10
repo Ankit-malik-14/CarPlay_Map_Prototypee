@@ -1,1 +1,7 @@
+.DS_Store
+xcuserdata/
+build/
+DerivedData/
+*.litertlm
+_mediapipe_api/
 CarPlay_Map_Prototypee/App/MapboxToken.swift

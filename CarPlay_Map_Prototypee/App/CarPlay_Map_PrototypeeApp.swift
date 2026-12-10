@@ -15,12 +15,15 @@ struct CarPlay_Map_PrototypeeApp: App {
     @State private var model: MapModel
     @State private var geofences = GeofenceMonitor()
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
+    @State private var voice: VoiceGuide
 
     init() {
         MapboxOptions.accessToken = MapboxToken.value
         let location = LocationService()
+        let voice = VoiceGuide()
         _location = State(initialValue: location)
-        _model = State(initialValue: MapModel(location: location))
+        _voice = State(initialValue: voice)
+        _model = State(initialValue: MapModel(location: location, voice: voice))
         #if DEBUG
         Navigation.selfCheck()
         PlaceIcons.selfCheck()
@@ -36,6 +39,8 @@ struct CarPlay_Map_PrototypeeApp: App {
                 .fontDesign(.rounded) // soft, bubbly type everywhere
                 .environment(\.clayPalette, theme.clay) // the interface follows the map theme
                 .tint(theme.clay.accentInk)
+                .environment(voice)
+                .task { await voice.prepare() }
         }
         .modelContainer(for: SavedPlace.self)
     }

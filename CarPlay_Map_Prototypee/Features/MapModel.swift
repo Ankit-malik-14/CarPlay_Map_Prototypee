@@ -8,7 +8,7 @@
 
 import SwiftUI
 import MapKit
-import AVFoundation
+import SwiftData
 import UIKit
 import MapboxMaps
 
@@ -85,7 +85,9 @@ final class MapModel {
     }
 
     // MARK: Navigation
-    var voiceGuidance = true
+    var voiceGuidance = true {
+        didSet { if !voiceGuidance { voice.stop() } }
+    }
     private(set) var stepIndex = 0
 
     // MARK: Measure
@@ -93,6 +95,7 @@ final class MapModel {
     var measurePoints: [CLLocationCoordinate2D] = []
 
     @ObservationIgnored let location: LocationService
+    @ObservationIgnored let voice: VoiceGuide
     @ObservationIgnored private var stepEndpoints: [CLLocationCoordinate2D] = []
     @ObservationIgnored private var didAnnounceArrival = false
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -101,13 +104,13 @@ final class MapModel {
     @ObservationIgnored private var routeTask: Task<Void, Never>?
     @ObservationIgnored private var placesTask: Task<Void, Never>?
     @ObservationIgnored private var placesFetchedRegion: MKCoordinateRegion?
-    @ObservationIgnored private let speech = AVSpeechSynthesizer()
     /// Held until the next snapshot replaces it. Releasing a snapshotter as soon as start() returns
     /// can free Metal buffers its last command buffer still uses (Metal API Validation assertion).
     @ObservationIgnored private var snapshotter: MKMapSnapshotter?
 
-    init(location: LocationService) {
+    init(location: LocationService, voice: VoiceGuide) {
         self.location = location
+        self.voice = voice
     }
 
     // MARK: - Search
@@ -391,11 +394,15 @@ final class MapModel {
         panel = .navigating
         UIApplication.shared.isIdleTimerDisabled = true
         recenterNavigation()
-        announce()
+        if voiceGuidance {
+            // The first maneuver is the next step's instruction, at the end of the current step.
+            voice.speak(.started(next: nextInstruction,
+                                 distance: distanceToNextManeuver.map(Format.spokenDistance)))
+        }
     }
 
     func endNavigation() {
-        speech.stopSpeaking(at: .immediate)
+        voice.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         panel = .directions
         detent = .medium
@@ -430,7 +437,7 @@ final class MapModel {
         }
         if hasArrived, !didAnnounceArrival {
             didAnnounceArrival = true
-            if voiceGuidance { speech.speak(AVSpeechUtterance(string: "You have arrived")) }
+            if voiceGuidance { voice.speak(.arrived) }
         }
     }
 
@@ -468,8 +475,7 @@ final class MapModel {
 
     private func announce() {
         guard voiceGuidance, !currentInstruction.isEmpty else { return }
-        speech.stopSpeaking(at: .word)
-        speech.speak(AVSpeechUtterance(string: currentInstruction))
+        voice.speak(.maneuver(currentInstruction))
     }
 
     // MARK: - Camera settling
