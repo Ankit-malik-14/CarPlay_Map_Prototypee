@@ -17,8 +17,7 @@
       "version": {
         "up-to-next-major-version": "11.36.1",
       },
-    },
-    {
+    }, {
       "kind": "remote",
       "repository": "https://github.com/google-ai-edge/mediapipe",
       "version": {
@@ -52,8 +51,7 @@
           "package": "mapbox-maps-ios",
           "product-name": "MapboxMaps",
           "build-phase": { "build-phase": "frameworks" },
-        },
-        {
+        }, {
           "package": "mediapipe",
           "product-name": "MediaPipeTasksAudio",
           "build-phase": { "build-phase": "frameworks" },
@@ -62,6 +60,7 @@
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "CarPlay_Map_Prototypee-Simulator.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "B4VTV8VXZ9",
@@ -73,7 +72,7 @@
         "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
-        "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "26",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
           "@executable_path/Frameworks",

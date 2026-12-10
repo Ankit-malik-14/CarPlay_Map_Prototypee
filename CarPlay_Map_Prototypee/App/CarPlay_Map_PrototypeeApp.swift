@@ -11,6 +11,7 @@ import MapboxMaps
 
 @main
 struct CarPlay_Map_PrototypeeApp: App {
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var location: LocationService
     @State private var model: MapModel
     @State private var geofences = GeofenceMonitor()
@@ -23,7 +24,10 @@ struct CarPlay_Map_PrototypeeApp: App {
         let voice = VoiceGuide()
         _location = State(initialValue: location)
         _voice = State(initialValue: voice)
-        _model = State(initialValue: MapModel(location: location, voice: voice))
+        let model = MapModel(location: location, voice: voice)
+        _model = State(initialValue: model)
+        CarPlaySceneDelegate.model = model
+        CarPlaySceneDelegate.location = location
         #if DEBUG
         Navigation.selfCheck()
         PlaceIcons.selfCheck()
