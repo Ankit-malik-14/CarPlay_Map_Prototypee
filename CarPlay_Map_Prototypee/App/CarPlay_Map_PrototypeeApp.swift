@@ -31,6 +31,7 @@ struct CarPlay_Map_PrototypeeApp: App {
         #if DEBUG
         Navigation.selfCheck()
         PlaceIcons.selfCheck()
+        RouteMetadata.selfCheck()
         #endif
     }
 

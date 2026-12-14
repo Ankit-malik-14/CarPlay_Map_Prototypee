@@ -10,6 +10,7 @@
 
 import AVFoundation
 import Observation
+import UIKit
 
 @Observable
 final class VoiceGuide: NSObject {
@@ -64,10 +65,14 @@ final class VoiceGuide: NSObject {
         activateSession()
         speakTask = Task {
             // Kokoro reads plain text; commas and full stops in the lines give it its pauses.
-            let spoke = await natural.speak(SSML.plainText(markup),
+            // It runs on the GPU, which iOS blocks in the background, so a locked phone uses the system voice.
+            var spoke = false
+            if UIApplication.shared.applicationState != .background {
+                spoke = await natural.speak(SSML.plainText(markup),
                                             voiceID: persona.naturalVoiceID,
                                             rate: persona.naturalRate,
                                             pitchCents: persona.naturalPitchCents)
+            }
             guard !spoke, !Task.isCancelled else { return }
             speakWithSystemVoice(markup, as: persona)
         }

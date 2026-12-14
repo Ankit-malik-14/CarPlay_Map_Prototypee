@@ -12,6 +12,10 @@ enum Navigation {
     /// Generous enough to tolerate GPS drift without skipping a maneuver early.
     static let advanceThreshold: CLLocationDistance = 40
     static let arrivalThreshold: CLLocationDistance = 30
+    /// Wider than GPS drift plus a big junction, so only a real wrong turn counts as off route.
+    static let offRouteThreshold: CLLocationDistance = 50
+    /// This close to the place, leaving the route is usually parking, not a wrong turn.
+    static let nearDestination: CLLocationDistance = 150
 
     /// Advances past every step whose end point is within the threshold. Never moves
     /// backwards, so passing near an earlier step's end (loop / U-turn) can't reset it.
@@ -21,6 +25,25 @@ enum Navigation {
             index += 1
         }
         return index
+    }
+
+    /// Shortest distance from `location` to the line through `path`.
+    static func distance(from location: CLLocation, to path: [CLLocationCoordinate2D]) -> CLLocationDistance {
+        let point = MKMapPoint(location.coordinate)
+        let points = path.map(MKMapPoint.init)
+        guard points.count > 1 else { return points.first?.distance(to: point) ?? .infinity }
+        return zip(points, points.dropFirst()).map { a, b in
+            let dx = b.x - a.x, dy = b.y - a.y
+            let length = dx * dx + dy * dy
+            let t = length > 0 ? min(max(((point.x - a.x) * dx + (point.y - a.y) * dy) / length, 0), 1) : 0
+            return MKMapPoint(x: a.x + t * dx, y: a.y + t * dy).distance(to: point)
+        }.min() ?? .infinity
+    }
+
+    /// The first step from `index` on that `location` is actually on, for joining a route partway.
+    /// Stays at `index` when none is close.
+    static func joinedStepIndex(_ index: Int, location: CLLocation, steps: [[CLLocationCoordinate2D]]) -> Int {
+        steps.indices.dropFirst(index).first { distance(from: location, to: steps[$0]) <= offRouteThreshold } ?? index
     }
 
     // shortcut: guesses the arrow (a soft icon name) from English instruction text; use step
@@ -46,6 +69,15 @@ enum Navigation {
         assert(advancedStepIndex(1, location: CLLocation(latitude: 0, longitude: 0.0003), endpoints: points) == 1, "must not go backwards")
         assert(advancedStepIndex(0, location: CLLocation(latitude: 1, longitude: 1), endpoints: points) == 0)
         assert(advancedStepIndex(0, location: CLLocation(latitude: 0, longitude: 0), endpoints: []) == 0)
+        // 0.001° ≈ 111 m at the equator.
+        let east = [CLLocationCoordinate2D(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01)]
+        let north = [CLLocationCoordinate2D(latitude: 0, longitude: 0.01), .init(latitude: 0.01, longitude: 0.01)]
+        assert(abs(distance(from: CLLocation(latitude: 0.001, longitude: 0.005), to: east) - 111) < 2, "middle of a long segment")
+        assert(abs(distance(from: CLLocation(latitude: 0, longitude: 0.011), to: east) - 111) < 2, "past the end")
+        assert(distance(from: CLLocation(latitude: 0, longitude: 0), to: []) == .infinity)
+        assert(joinedStepIndex(0, location: CLLocation(latitude: 0.005, longitude: 0.01), steps: [east, north]) == 1)
+        assert(joinedStepIndex(1, location: CLLocation(latitude: 0, longitude: 0.005), steps: [east, north]) == 1, "must not go backwards")
+        assert(joinedStepIndex(0, location: CLLocation(latitude: 1, longitude: 1), steps: [east, north]) == 0)
         assert(symbol(for: "Turn right onto Main St") == "arrow-bend-up-right")
         assert(symbol(for: "Keep left at the fork") == "arrow-up-left")
 

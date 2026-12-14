@@ -23,6 +23,12 @@
       "version": {
         "version": "1.3.0",
       },
+    }, {
+      "kind": "remote",
+      "repository": "https://github.com/appversal/Appstorys_iOS",
+      "version": {
+        "up-to-next-major-version": "5.0.3",
+      },
     },
   ],
   "files": [
@@ -48,6 +54,10 @@
       ],
       "package-product-members": [
         {
+          "package": "Appstorys_iOS",
+          "product-name": "AppStorys_iOS",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
           "package": "mapbox-maps-ios",
           "product-name": "MapboxMaps",
           "build-phase": { "build-phase": "frameworks" },
@@ -66,6 +76,7 @@
         "DEVELOPMENT_TEAM": "B4VTV8VXZ9",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "CarPlay_Map_Prototypee-Info.plist",
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Your location is used to show where you are and give turn-by-turn directions.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",

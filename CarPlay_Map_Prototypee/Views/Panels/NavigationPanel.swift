@@ -14,26 +14,28 @@ struct ManeuverBanner: View {
 
     var body: some View {
         let arrived = model.hasArrived
+        let rerouting = model.isRerouting && !arrived
+        let icon = arrived ? "flag-checkered" : rerouting ? "arrows-clockwise" : Navigation.symbol(for: model.currentInstruction)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 16) {
-                SoftIcon(arrived ? "flag-checkered" : Navigation.symbol(for: model.currentInstruction), size: 36)
+                SoftIcon(icon, size: 36)
                     .frame(width: ClaySize.tile, height: ClaySize.tile)
                     .clayCircle(depth: 0.6)
                 VStack(alignment: .leading, spacing: 2) {
-                    if !arrived, let distance = model.distanceToNextManeuver {
+                    if !arrived, !rerouting, let distance = model.distanceToNextManeuver {
                         Text(Format.distance(distance))
                             .font(.largeTitle.weight(.heavy))
                             .monospacedDigit()
                             .contentTransition(.numericText())
                     }
-                    Text(arrived ? "You made it! 🎉" : model.currentInstruction)
+                    Text(arrived ? "You made it! 🎉" : rerouting ? "Finding a new route…" : model.currentInstruction)
                         .font(.title3.weight(.bold))
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
 
-            if !arrived, let next = model.nextInstruction {
+            if !arrived, !rerouting, let next = model.nextInstruction {
                 HStack(spacing: 8) {
                     Text("Then")
                     SoftIcon(Navigation.symbol(for: next), size: ClaySize.iconSmall)
@@ -46,6 +48,7 @@ struct ManeuverBanner: View {
         .padding(16)
         .clay(palette.accent, cornerRadius: 28)
         .animation(.smooth, value: model.stepIndex)
+        .animation(.smooth, value: rerouting)
         .accessibilityElement(children: .combine)
     }
 }

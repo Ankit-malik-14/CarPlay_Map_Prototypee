@@ -2,8 +2,8 @@
 //  PlacePanel.swift
 //  CarPlay_Map_Prototypee
 //
-//  Place card: actions, Look Around, contact details, Apple's own place card,
-//  3D flyover, sharing (with a map snapshot) and arrival alerts.
+//  Place card: actions, Look Around, contact details, 3D flyover,
+//  sharing (with a map snapshot) and arrival alerts.
 //
 
 import SwiftUI
@@ -28,7 +28,7 @@ struct PlacePanel: View {
                     lookAround
                     details(for: place)
                         .padding(.horizontal, 20)
-                    more(for: place)
+                    MoreRow(title: "3D Flyover", icon: "cube-focus", action: model.startFlyover)
                         .padding(.horizontal, 20)
                 }
                 .padding(.bottom, 28)
@@ -153,16 +153,6 @@ struct PlacePanel: View {
         }
         .padding(.vertical, 6)
         .clay()
-    }
-
-    private func more(for place: MKMapItem) -> some View {
-        VStack(spacing: 10) {
-            MoreRow(title: "3D Flyover", icon: "cube-focus", action: model.startFlyover)
-            if place.identifier != nil {
-                MoreRow(title: "Apple Place Card", icon: "info") { model.appleDetailItem = place }
-            }
-            MoreRow(title: "Open in Apple Maps", icon: "map-trifold", action: model.openInAppleMaps)
-        }
     }
 }
 

@@ -41,7 +41,8 @@ final class MapModel {
     var panel: Panel = .home
     var detent: PresentationDetent = MapModel.collapsedDetent
     var isShowingSettings = false
-    var appleDetailItem: MKMapItem?
+    /// Height of the sheet as it sits now, so the map controls can ride just above it.
+    var sheetHeight: CGFloat = 0
     var toast: String?
 
     var detents: Set<PresentationDetent> {
@@ -89,6 +90,8 @@ final class MapModel {
         didSet { if !voiceGuidance { voice.stop() } }
     }
     private(set) var stepIndex = 0
+    /// The driver left the route and no replacement has arrived yet.
+    private(set) var isRerouting = false
 
     // MARK: Measure
     var isMeasuring = false
@@ -98,6 +101,14 @@ final class MapModel {
     @ObservationIgnored let voice: VoiceGuide
     @ObservationIgnored private var stepEndpoints: [CLLocationCoordinate2D] = []
     @ObservationIgnored private var didAnnounceArrival = false
+    /// The current turn's "now" prompt has played.
+    @ObservationIgnored private var didAnnounceTurn = false
+    @ObservationIgnored private var rerouteTask: Task<Void, Never>?
+    @ObservationIgnored private var lastReroute = Date.distantPast
+    @ObservationIgnored private var offRouteFixes = 0
+    /// Closest the driver has been to the route. Trips often start off it (a car park), so
+    /// "off route" means clearly farther away than this.
+    @ObservationIgnored private var closestToRoute = CLLocationDistance.infinity
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var repeatLastSearch: (() -> Void)?
     @ObservationIgnored private var placeTask: Task<Void, Never>?
@@ -111,6 +122,7 @@ final class MapModel {
     init(location: LocationService, voice: VoiceGuide) {
         self.location = location
         self.voice = voice
+        location.onUpdate = { [weak self] in self?.locationDidUpdate($0) }
     }
 
     // MARK: - Search
@@ -332,13 +344,8 @@ final class MapModel {
         routeErrorHint = nil
         defer { if !Task.isCancelled { isRouting = false } }
 
-        let request = MKDirections.Request()
-        request.source = MKMapItem(location: here, address: nil)
-        request.destination = place
-        request.transportType = transport.transportType
+        let request = directionsRequest(from: here, to: place)
         request.requestsAlternateRoutes = true
-        request.tollPreference = avoidTolls ? .avoid : .any
-        request.highwayPreference = avoidHighways ? .avoid : .any
 
         do {
             if transport == .transit {
@@ -369,6 +376,16 @@ final class MapModel {
         }
     }
 
+    private func directionsRequest(from here: CLLocation, to place: MKMapItem) -> MKDirections.Request {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(location: here, address: nil)
+        request.destination = place
+        request.transportType = transport.transportType
+        request.tollPreference = avoidTolls ? .avoid : .any
+        request.highwayPreference = avoidHighways ? .avoid : .any
+        return request
+    }
+
     private func setNoRouteError() {
         routeError = "No \(transport.label.lowercased()) route found"
         routeErrorHint = "Try another travel mode, or open the trip in Apple Maps."
@@ -376,6 +393,7 @@ final class MapModel {
 
     private func cancelRouting() {
         routeTask?.cancel()
+        stopRerouting()
         routes = []
         transitETA = nil
         routeError = nil
@@ -387,23 +405,40 @@ final class MapModel {
 
     func startNavigation() {
         guard let route = selectedRoute else { return }
-        stepEndpoints = route.steps.map { $0.polyline.coordinates.last ?? $0.polyline.coordinate }
         didAnnounceArrival = false
-        stepIndex = location.location.map { Navigation.advancedStepIndex(0, location: $0, endpoints: stepEndpoints) } ?? 0
+        follow(route)
         detent = Self.navigationDetent
         panel = .navigating
         UIApplication.shared.isIdleTimerDisabled = true
+        location.runsInBackground = true
         recenterNavigation()
         if voiceGuidance {
-            // The first maneuver is the next step's instruction, at the end of the current step.
-            voice.speak(.started(next: nextInstruction,
+            voice.speak(.started(next: currentInstruction,
                                  distance: distanceToNextManeuver.map(Format.spokenDistance)))
         }
     }
 
+    /// Starts tracking `route` from wherever the driver is on it now.
+    private func follow(_ route: MKRoute) {
+        stepEndpoints = route.steps.map { $0.polyline.coordinates.last ?? $0.polyline.coordinate }
+        stepIndex = 0
+        offRouteFixes = 0
+        closestToRoute = .infinity
+        joinRoute(route)
+    }
+
+    private func joinRoute(_ route: MKRoute) {
+        guard let here = location.location else { return }
+        let joined = Navigation.joinedStepIndex(stepIndex, location: here, steps: route.steps.map(\.polyline.coordinates))
+        stepIndex = Navigation.advancedStepIndex(joined, location: here, endpoints: stepEndpoints)
+        didAnnounceTurn = isNearTurn // the prompt that follows joining already names this turn
+    }
+
     func endNavigation() {
+        stopRerouting()
         voice.stop()
         UIApplication.shared.isIdleTimerDisabled = false
+        location.runsInBackground = false
         panel = .directions
         detent = .medium
         if let route = selectedRoute { frame(route.polyline.coordinates) }
@@ -428,19 +463,86 @@ final class MapModel {
         }
     }
 
-    func locationDidUpdate(_ location: CLLocation?) {
-        guard panel == .navigating, let location else { return }
+    private func locationDidUpdate(_ location: CLLocation) {
+        guard panel == .navigating else { return }
+        if hasArrived {
+            stopRerouting()
+            if !didAnnounceArrival {
+                didAnnounceArrival = true
+                if voiceGuidance { voice.speak(.arrived) }
+            }
+            return
+        }
+        checkOffRoute(location)
+        guard !isRerouting else { return } // the old route's turns no longer apply
         let next = Navigation.advancedStepIndex(stepIndex, location: location, endpoints: stepEndpoints)
         if next != stepIndex {
             stepIndex = next
-            announce()
+            didAnnounceTurn = false
+            if !isNearTurn { announceUpcoming() }
         }
-        if hasArrived, !didAnnounceArrival {
-            didAnnounceArrival = true
-            if voiceGuidance { voice.speak(.arrived) }
+        // The last step ends at the place, where the arrival prompt takes over.
+        if !didAnnounceTurn, isNearTurn, stepIndex < stepEndpoints.count - 1 {
+            didAnnounceTurn = true
+            if voiceGuidance { voice.speak(.maneuver(currentInstruction)) }
         }
     }
 
+    /// About 8 seconds from the turn, and never less than 60 m.
+    private var isNearTurn: Bool {
+        guard let distanceToNextManeuver else { return false }
+        return distanceToNextManeuver < max(60, (location.location?.speed ?? 0) * 8)
+    }
+
+    // MARK: Rerouting
+
+    private func checkOffRoute(_ here: CLLocation) {
+        guard let route = selectedRoute, let place, !didAnnounceArrival,
+              here.distance(from: place.location) > Navigation.nearDestination,
+              // A vague fix (tunnel, tall buildings) proves nothing either way.
+              (0...Navigation.offRouteThreshold).contains(here.horizontalAccuracy) else { return }
+        let distance = Navigation.distance(from: here, to: route.polyline.coordinates)
+        closestToRoute = min(closestToRoute, distance)
+        guard distance > closestToRoute + Navigation.offRouteThreshold else {
+            offRouteFixes = 0
+            if isRerouting { // the driver found the way back before a new route arrived
+                stopRerouting()
+                joinRoute(route)
+            }
+            return
+        }
+        offRouteFixes += 1
+        guard offRouteFixes >= 3 else { return } // one stray fix isn't a wrong turn
+        if !isRerouting {
+            isRerouting = true
+            if voiceGuidance { voice.speak(.rerouting) }
+        }
+        // Also the retry after a failed request; spaced out because Apple throttles directions.
+        guard rerouteTask == nil, Date.now.timeIntervalSince(lastReroute) >= 10 else { return }
+        lastReroute = .now
+        rerouteTask = Task { await reroute(from: here, to: place) }
+    }
+
+    private func reroute(from here: CLLocation, to place: MKMapItem) async {
+        let response = try? await MKDirections(request: directionsRequest(from: here, to: place)).calculate()
+        guard !Task.isCancelled else { return }
+        rerouteTask = nil
+        guard let route = response?.routes.first else { return } // the next off-route fix tries again
+        routes = [route]
+        selectedRouteIndex = 0
+        follow(route)
+        isRerouting = false
+        announceUpcoming()
+    }
+
+    private func stopRerouting() {
+        rerouteTask?.cancel()
+        rerouteTask = nil
+        offRouteFixes = 0
+        isRerouting = false
+    }
+
+    /// MapKit's instruction belongs to the end of its step: "Turn left" is where the step finishes.
     var currentInstruction: String {
         guard let route = selectedRoute, route.steps.indices.contains(stepIndex) else { return "" }
         let text = route.steps[stepIndex].instructions
@@ -473,9 +575,9 @@ final class MapModel {
         return here.distance(from: place.location) < Navigation.arrivalThreshold
     }
 
-    private func announce() {
-        guard voiceGuidance, !currentInstruction.isEmpty else { return }
-        voice.speak(.maneuver(currentInstruction))
+    private func announceUpcoming() {
+        guard voiceGuidance else { return }
+        voice.speak(.upcoming(currentInstruction, distance: distanceToNextManeuver.map { Format.spokenDistance($0) }))
     }
 
     // MARK: - Camera settling

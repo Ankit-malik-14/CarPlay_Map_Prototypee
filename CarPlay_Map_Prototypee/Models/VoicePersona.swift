@@ -149,6 +149,10 @@ enum VoicePersona: String, CaseIterable, Identifiable {
             return "\(opener)\(SSML.pause(400))\(upcoming(next, in: distance))"
         case .maneuver(let instruction):
             return now(instruction)
+        case .rerouting:
+            return reroutingLines.randomElement() ?? "Rerouting."
+        case .upcoming(let instruction, let distance):
+            return upcoming(instruction, in: distance)
         case .arrived:
             return arrivalLines.randomElement() ?? "You have arrived."
         }
@@ -186,6 +190,15 @@ enum VoicePersona: String, CaseIterable, Identifiable {
                        "And we've arrived.\(p(400)) Iconic."]
         case .calm: ["You have arrived.\(p(400)) Enjoy.",
                      "You've reached your destination.\(p(300)) Take care."]
+        }
+    }
+
+    private var reroutingLines: [String] {
+        switch self {
+        case .bossy: ["That wasn't the route.\(p(300)) Finding another."]
+        case .sweet: ["No worries, love.\(p(250)) I'm finding a new way."]
+        case .bestie: ["Oops, wrong way, babe!\(p(250)) Finding a new route."]
+        case .calm: ["Finding a new route."]
         }
     }
 
@@ -236,6 +249,10 @@ enum VoicePrompt {
     case started(next: String?, distance: String?)
     /// The current maneuver, as it happens.
     case maneuver(String)
+    /// The driver left the route and a new one is being fetched.
+    case rerouting
+    /// The next maneuver, announced ahead of time: after the previous turn, or on a new route.
+    case upcoming(String, distance: String?)
     case arrived
 }
 

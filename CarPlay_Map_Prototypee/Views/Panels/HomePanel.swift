@@ -3,7 +3,7 @@
 //  CarPlay_Map_Prototypee
 //
 //  Default sheet: search with live suggestions, category shortcuts, saved places
-//  and place alerts.
+//  and place alerts. Categories and saved places show 6 up front; "See all" pushes the rest.
 //
 
 import SwiftUI
@@ -14,13 +14,33 @@ struct HomePanel: View {
     @Environment(MapModel.self) private var model
     @Environment(LocationService.self) private var location
     @Environment(GeofenceMonitor.self) private var geofences
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.clayPalette) private var palette
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]
     @State private var completer = LocationSearchCompleter()
     @FocusState private var isSearchFocused: Bool
+    @State private var path: [HomeRoute] = []
+
+    /// How many categories or saved places show before "See all".
+    private static let upFront = 6
 
     var body: some View {
+        NavigationStack(path: $path) {
+            root
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: HomeRoute.self) { route in
+                    switch route {
+                    case .categories: AllCategoriesView()
+                    case .saved: AllSavedView()
+                    }
+                }
+        }
+        .containerBackground(palette.wash, for: .navigation)
+        .onChange(of: path) { _, path in
+            if !path.isEmpty { model.detent = .large }
+        }
+    }
+
+    private var root: some View {
         VStack(spacing: 0) {
             searchField
                 .padding(.horizontal, 20)
@@ -42,9 +62,9 @@ struct HomePanel: View {
             .contentMargins(.top, 0, for: .scrollContent)
         }
         .onChange(of: isSearchFocused) { _, focused in
-            if focused { model.detent = .large }
-        }
-        .onChange(of: model.visibleRegion?.center.latitude) {
+            guard focused else { return }
+            model.detent = .large
+            // Only on focus: changing the region re-sends the current query.
             if let center = model.visibleRegion?.center { completer.setBiasRegion(center: center) }
         }
     }
@@ -111,35 +131,11 @@ struct HomePanel: View {
 
     private var categoriesSection: some View {
         Section {
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    ForEach(PlaceCategory.allCases) { category in
-                        Button {
-                            model.search(category: category)
-                        } label: {
-                            VStack(spacing: 6) {
-                                Text(category.emoji)
-                                    .font(.title2)
-                                    .frame(width: ClaySize.chip, height: ClaySize.chip)
-                                    .clayCircle(depth: 0.6)
-                                Text(category.label)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(palette.ink)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 72)
-                        }
-                        .buttonStyle(SquishStyle())
-                        .accessibilityLabel("Find \(category.label)")
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .scrollIndicators(.hidden)
-            .clayListRow(padded: false)
+            CategoryGrid(categories: Array(PlaceCategory.allCases.prefix(Self.upFront)))
+                .clayListRow()
         } header: {
-            ClaySectionHeader("Find nearby ✨")
+            HeaderWithSeeAll(title: "Find nearby ✨",
+                             showsSeeAll: PlaceCategory.allCases.count > Self.upFront) { path.append(.categories) }
         }
     }
 
@@ -178,33 +174,12 @@ struct HomePanel: View {
                     .padding(.horizontal, 24)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            }
-            ForEach(savedPlaces) { place in
-                Button {
-                    Task { await model.open(place) }
-                } label: {
-                    ClayRow {
-                        IconBubble(icon: "star-fill")
-                    } content: {
-                        Text(place.name)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(palette.ink)
-                        if let address = place.address {
-                            Text(address)
-                                .font(.subheadline)
-                                .foregroundStyle(palette.inkSoft)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                .buttonStyle(SquishStyle())
-                .clayListRow()
-            }
-            .onDelete { offsets in
-                offsets.map { savedPlaces[$0] }.forEach(modelContext.delete)
+            } else {
+                SavedGrid(places: Array(savedPlaces.prefix(Self.upFront)))
+                    .clayListRow()
             }
         } header: {
-            ClaySectionHeader("Saved 💖")
+            HeaderWithSeeAll(title: "Saved 💖", showsSeeAll: savedPlaces.count > Self.upFront) { path.append(.saved) }
         }
     }
 
@@ -232,6 +207,224 @@ struct HomePanel: View {
                 .foregroundStyle(palette.inkSoft)
                 .padding(.horizontal, 24)
         }
+    }
+}
+
+// MARK: - Grids and "See all"
+
+enum HomeRoute: Hashable {
+    case categories, saved
+}
+
+private struct HeaderWithSeeAll: View {
+    let title: String
+    let showsSeeAll: Bool
+    let action: () -> Void
+    @Environment(\.clayPalette) private var palette
+
+    var body: some View {
+        HStack {
+            ClaySectionHeader(title)
+            Spacer()
+            if showsSeeAll {
+                Button("See all", action: action)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.accentInk)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+private struct CategoryGrid: View {
+    let categories: [PlaceCategory]
+    @Environment(MapModel.self) private var model
+    @Environment(\.clayPalette) private var palette
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+            ForEach(categories) { category in
+                Button {
+                    model.search(category: category)
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(category.emoji).font(.title2)
+                        Text(category.label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: ClaySize.tile + 16)
+                }
+                .buttonStyle(.clay(shape: .rounded))
+                .accessibilityLabel("Find \(category.label)")
+            }
+        }
+    }
+}
+
+private struct SavedGrid: View {
+    let places: [SavedPlace]
+    @Environment(MapModel.self) private var model
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+            ForEach(places) { place in
+                Button {
+                    Task { await model.open(place) }
+                } label: {
+                    SavedPlaceCard(place: place)
+                }
+                .buttonStyle(SquishStyle())
+                .contextMenu {
+                    Button("Remove", systemImage: "trash", role: .destructive) { modelContext.delete(place) }
+                }
+            }
+        }
+    }
+}
+
+/// Second layer behind "See all": every category.
+private struct AllCategoriesView: View {
+    @Environment(\.clayPalette) private var palette
+
+    var body: some View {
+        ScrollView {
+            CategoryGrid(categories: PlaceCategory.allCases).padding(20)
+        }
+        .background(palette.wash)
+        .navigationTitle("Find nearby")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Second layer behind "See all": every saved place.
+private struct AllSavedView: View {
+    @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]
+    @Environment(\.clayPalette) private var palette
+
+    var body: some View {
+        ScrollView {
+            SavedGrid(places: savedPlaces).padding(20)
+        }
+        .background(palette.wash)
+        .navigationTitle("Saved")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Saved place card
+
+/// Picture on top (Look Around, else a map snapshot), then name, type, distance and address.
+private struct SavedPlaceCard: View {
+    let place: SavedPlace
+    @Environment(LocationService.self) private var location
+    @Environment(\.clayPalette) private var palette
+    @State private var info: SavedPlaceInfo?
+
+    private static let imageHeight: CGFloat = 96
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            picture
+                .frame(height: Self.imageHeight)
+                .frame(maxWidth: .infinity)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: ClaySize.cardRadius,
+                                                  topTrailingRadius: ClaySize.cardRadius, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(place.name)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(1)
+                Text("\(info?.emoji ?? "📍") \(info?.kind ?? "Place")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.accentInk)
+                    .lineLimit(1)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(palette.inkSoft)
+                    .lineLimit(1)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .clay(cornerRadius: ClaySize.cardRadius, depth: 0.6)
+        .contentShape(.rect(cornerRadius: ClaySize.cardRadius))
+        .accessibilityElement(children: .combine)
+        .task(id: place.id) { info = await SavedPlaceInfo.load(place) }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let image = info?.image {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            palette.wash.overlay {
+                Text(info?.emoji ?? "📍").font(.largeTitle)
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var detail: String {
+        let distance = location.location.map { Format.distance($0.distance(from: CLLocation(place.coordinate))) }
+        return [distance, place.address].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// What a saved-place card shows beyond what SavedPlace stores: its type and a picture.
+/// Fetched once per place per launch.
+private struct SavedPlaceInfo {
+    let emoji: String
+    let kind: String
+    let image: UIImage?
+
+    private static var cache: [String: SavedPlaceInfo] = [:]
+    /// Held for the app's life: releasing a snapshotter right after it returns can free Metal
+    /// buffers its last command buffer still uses (same issue MapModel guards against).
+    private static var snapshotters: [AnyObject] = []
+
+    static func load(_ place: SavedPlace) async -> SavedPlaceInfo {
+        let key = place.placeID ?? "\(place.latitude),\(place.longitude)"
+        if let cached = cache[key] { return cached }
+
+        var item: MKMapItem?
+        if let raw = place.placeID, let id = MKMapItem.Identifier(rawValue: raw) {
+            item = try? await MKMapItemRequest(mapItemIdentifier: id).mapItem
+        }
+        var image = await lookAround(item: item, coordinate: place.coordinate)
+        if image == nil { image = await mapSnapshot(place.coordinate) }
+        let info = SavedPlaceInfo(emoji: item.map { PlaceIcons.emoji(for: $0, theme: .classic) } ?? "📍",
+                                  kind: item.map(PlaceIcons.label(for:)) ?? "Pinned place",
+                                  image: image)
+        // A failed lookup (offline, throttled) isn't cached, so the card retries next time it appears.
+        if image != nil, place.placeID == nil || item != nil { cache[key] = info }
+        return info
+    }
+
+    private static let imageSize = CGSize(width: 360, height: 200)
+
+    private static func lookAround(item: MKMapItem?, coordinate: CLLocationCoordinate2D) async -> UIImage? {
+        let request = item.map(MKLookAroundSceneRequest.init(mapItem:)) ?? MKLookAroundSceneRequest(coordinate: coordinate)
+        guard let scene = try? await request.scene else { return nil }
+        let options = MKLookAroundSnapshotter.Options()
+        options.size = imageSize
+        let snapshotter = MKLookAroundSnapshotter(scene: scene, options: options)
+        snapshotters.append(snapshotter)
+        return try? await snapshotter.snapshot.image
+    }
+
+    private static func mapSnapshot(_ coordinate: CLLocationCoordinate2D) async -> UIImage? {
+        let options = MKMapSnapshotter.Options()
+        options.region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 400, longitudinalMeters: 400)
+        options.size = imageSize
+        let snapshotter = MKMapSnapshotter(options: options)
+        snapshotters.append(snapshotter)
+        return try? await snapshotter.start().image
     }
 }
 
@@ -274,9 +467,9 @@ struct ClaySectionHeader: View {
 
 extension View {
     /// Clear, separator-free list row with room for the clay shadow.
-    func clayListRow(padded: Bool = true) -> some View {
+    func clayListRow() -> some View {
         listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(padded ? EdgeInsets(top: 5, leading: 20, bottom: 7, trailing: 20) : EdgeInsets())
+            .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 7, trailing: 20))
     }
 }

@@ -15,7 +15,6 @@ import MapboxMaps
 
 struct MapScreen: View {
     @Environment(MapModel.self) private var model
-    @Environment(LocationService.self) private var location
     @Environment(GeofenceMonitor.self) private var geofences
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var savedPlaces: [SavedPlace]
@@ -57,9 +56,7 @@ struct MapScreen: View {
             }
             .ignoresSafeArea()
         }
-        .overlay(alignment: .topTrailing) {
-            if model.panel != .navigating { controls }
-        }
+        .overlay(alignment: .bottomTrailing) { MapControls() }
         .overlay(alignment: .top) { topOverlay }
         .sheet(isPresented: .constant(true)) {
             PanelHost()
@@ -67,11 +64,11 @@ struct MapScreen: View {
                 .presentationCornerRadius(38)
                 .presentationDetents(model.detents, selection: $model.detent)
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-                .presentationContentInteraction(.scrolls)
+                // Swipes resize the sheet first; content scrolls only once it is fully open.
+                .presentationContentInteraction(.resizes)
                 .interactiveDismissDisabled()
         }
         .task { await geofences.run() }
-        .onChange(of: location.location) { _, newLocation in model.locationDidUpdate(newLocation) }
         .onChange(of: showsPlaceIcons) { _, enabled in
             model.refreshThemedPlaces(in: model.visibleRegion, enabled: enabled)
         }
@@ -217,21 +214,6 @@ struct MapScreen: View {
         )
     }
 
-    // MARK: - Floating controls
-
-    private var controls: some View {
-        VStack(spacing: 12) {
-            ClayIconButton("Map Options", icon: model.mapType.symbol) { model.isShowingSettings = true }
-            ClayIconButton("Show My Location", icon: "navigation-arrow", action: model.followUser)
-            ClayIconButton(model.isPitched ? "Flat Map" : "3D Map", icon: model.isPitched ? "map-trifold" : "cube",
-                           action: model.togglePitch)
-            ClayIconButton(model.isMeasuring ? "Stop Measuring" : "Measure", icon: "ruler",
-                           fill: model.isMeasuring ? .accent : .surface, action: model.toggleMeasuring)
-        }
-        .padding(.trailing, 16)
-        .padding(.top, 8)
-    }
-
     @ViewBuilder
     private var topOverlay: some View {
         VStack(spacing: 12) {
@@ -239,7 +221,6 @@ struct MapScreen: View {
                 ManeuverBanner()
             } else if model.isMeasuring {
                 MeasureHUD()
-                    .padding(.trailing, ClaySize.control + 24) // clear the control column
             }
             if let toast = model.toast {
                 Text(toast)
@@ -261,6 +242,42 @@ struct MapScreen: View {
     }
 }
 
+// MARK: - Floating controls
+
+/// Its own view because sheetHeight changes every frame of a sheet drag: only these buttons
+/// re-render, not the whole map.
+private struct MapControls: View {
+    @Environment(MapModel.self) private var model
+
+    var body: some View {
+        // Rides just above the sheet; hidden when the sheet covers the map.
+        if model.panel != .navigating, model.detent != .large {
+            buttons
+                .padding(.bottom, model.sheetHeight + 12)
+                .animation(.smooth, value: model.sheetHeight)
+        }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 12) {
+            ClayIconButton("Map Options", icon: model.mapType.symbol) { model.isShowingSettings = true }
+            ClayIconButton("Show My Location", icon: "navigation-arrow", action: model.followUser)
+            // Shows the mode it switches to, so it can't be confused with Map Options.
+            Button(action: model.togglePitch) {
+                Text(model.isPitched ? "2D" : "3D")
+                    .font(.headline.weight(.heavy))
+                    .frame(width: ClaySize.control, height: ClaySize.control)
+            }
+            .buttonStyle(.clay(.surface, shape: .circle))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityLabel(model.isPitched ? "Flat Map" : "3D Map")
+            ClayIconButton(model.isMeasuring ? "Stop Measuring" : "Measure", icon: "ruler",
+                           fill: model.isMeasuring ? .accent : .surface, action: model.toggleMeasuring)
+        }
+        .padding(.trailing, 16)
+    }
+}
+
 // MARK: - Sheet content
 
 private struct PanelHost: View {
@@ -279,14 +296,28 @@ private struct PanelHost: View {
             }
         }
         .animation(.smooth, value: model.panel)
+        // Collapsed shows only the title: no scrolling inside, and a tap opens the sheet.
+        .scrollDisabled(isCollapsed)
+        .overlay {
+            if isCollapsed, model.panel != .home { // Home's search field opens it itself
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { model.detent = .medium }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Expand")
+                    .padding(.trailing, ClaySize.control + 20) // leaves PanelHeader's Close button tappable
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.sheetHeight = $0 }
         .sheet(isPresented: $model.isShowingSettings) {
             MapSettingsView()
                 .presentationBackground(palette.wash)
                 .presentationCornerRadius(38)
                 .presentationDetents([.medium, .large])
         }
-        .mapItemDetailSheet(item: $model.appleDetailItem)
     }
+
+    private var isCollapsed: Bool { model.detent == MapModel.collapsedDetent }
 }
 
 // MARK: - Measure HUD

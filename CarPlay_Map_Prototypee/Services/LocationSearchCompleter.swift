@@ -14,11 +14,27 @@ import Observation
 @Observable
 final class LocationSearchCompleter: NSObject {
     var queryFragment: String = "" {
-        didSet { completer.queryFragment = queryFragment }
+        didSet {
+            guard queryFragment != oldValue else { return }
+            pendingQuery?.cancel()
+            guard !queryFragment.isEmpty else {
+                completer.cancel()
+                completer.queryFragment = ""
+                results = []
+                return
+            }
+            // Apple allows about 100 autocomplete requests a minute, so wait for a typing pause.
+            pendingQuery = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self else { return }
+                completer.queryFragment = queryFragment
+            }
+        }
     }
     private(set) var results: [MKLocalSearchCompletion] = []
 
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
+    @ObservationIgnored private var pendingQuery: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -52,6 +68,7 @@ extension LocationSearchCompleter: MKLocalSearchCompleterDelegate {
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        results = []
+        // Throttled or offline: keep the last suggestions; "no matches" really is empty.
+        if (error as? MKError)?.code == .placemarkNotFound { results = [] }
     }
 }

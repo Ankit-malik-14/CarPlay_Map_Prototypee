@@ -41,7 +41,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var previewedRoutes: [MKRoute] = []
     private var trip: CPTrip?
     private var session: CPNavigationSession?
+    /// One per route step, same order, so `model.stepIndex` picks the current one.
+    private var maneuvers: [CPManeuver] = []
     private var shownStep = -1
+    /// The route `maneuvers` was built from; a reroute replaces it mid-trip.
+    private var shownRoute: MKRoute?
+    private var isPaused = false
     private var didFinishTrip = false
 
     // MARK: Scene
@@ -52,7 +57,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         self.window = window
         interface = interfaceController
         window.rootViewController = UIHostingController(
-            rootView: CarPlayMap(model: model, location: Self.location, camera: camera))
+            rootView: CarPlayMap(model: model, camera: camera))
 
         mapTemplate.mapDelegate = self
         mapTemplate.mapButtons = [
@@ -133,20 +138,53 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                                        selectionSummaryVariants: [])])
         }
         guard let trip else { return }
-        session = mapTemplate.startNavigationSession(for: trip)
-        shownStep = -1
+        let session = mapTemplate.startNavigationSession(for: trip)
+        loadManeuvers()
+        session.add(maneuvers)
+        self.session = session
+        isPaused = false
         didFinishTrip = false
+    }
+
+    private func loadManeuvers() {
+        let trafficSide = RouteMetadata.trafficSide(in: model.place?.addressRepresentations?.region)
+        shownRoute = model.selectedRoute
+        maneuvers = (shownRoute?.steps ?? []).map { maneuver(for: $0, trafficSide: trafficSide) }
+        shownStep = -1
+    }
+
+    /// Ends the "rerouting" pause with the new route, or the old one if the driver rejoined it.
+    private func resume(_ session: CPNavigationSession) {
+        loadManeuvers()
+        isPaused = false
+        session.resumeTrip(updatedRouteInformation: CPRouteInformation(
+            maneuvers: maneuvers, laneGuidances: [],
+            currentManeuvers: Array(maneuvers.dropFirst(model.stepIndex).prefix(2)),
+            currentLaneGuidance: CPLaneGuidance(),
+            trip: estimates(model.remainingDistance ?? 0, time: model.remainingTime),
+            maneuverTravelEstimates: estimates(model.distanceToNextManeuver ?? 0, time: nil)))
     }
 
     private func updateSession() {
         guard let session, let trip else { return }
+        if model.isRerouting {
+            if !isPaused {
+                isPaused = true
+                session.pauseTrip(for: .rerouting, description: nil)
+            }
+            return
+        }
+        if isPaused || model.selectedRoute !== shownRoute { resume(session) }
         if model.stepIndex != shownStep {
             shownStep = model.stepIndex
-            session.upcomingManeuvers = [maneuver(model.currentInstruction)]
-                + (model.nextInstruction.map { [maneuver($0)] } ?? [])
+            session.upcomingManeuvers = Array(maneuvers.dropFirst(shownStep).prefix(2))
+            // The road being driven is the one the previous maneuver turned onto.
+            let previous = maneuvers.indices.contains(shownStep - 1) ? maneuvers[shownStep - 1] : nil
+            session.currentRoadNameVariants = previous?.roadFollowingManeuverVariants ?? []
         }
         if let distance = model.distanceToNextManeuver, let current = session.upcomingManeuvers.first {
             session.updateEstimates(estimates(distance, time: nil), for: current)
+            session.maneuverState = RouteMetadata.state(at: distance)
         }
         if let distance = model.remainingDistance {
             mapTemplate.update(estimates(distance, time: model.remainingTime), for: trip, with: .default)
@@ -157,10 +195,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
-    private func maneuver(_ instruction: String) -> CPManeuver {
+    private func maneuver(for step: MKRoute.Step, trafficSide: CPTrafficSide) -> CPManeuver {
+        let instruction = step.instructions.isEmpty ? "Continue on route" : step.instructions
         let maneuver = CPManeuver()
         maneuver.instructionVariants = [instruction]
         maneuver.symbolImage = UIImage(named: "soft-\(Navigation.symbol(for: instruction))") // same arrows as the phone banner
+        maneuver.initialTravelEstimates = estimates(step.distance, time: nil)
+        // Structured metadata for the instrument cluster and head-up display.
+        maneuver.maneuverType = RouteMetadata.maneuverType(for: instruction)
+        maneuver.junctionType = instruction.localizedCaseInsensitiveContains("roundabout") ? .roundabout : .intersection
+        maneuver.trafficSide = trafficSide
+        if let road = RouteMetadata.roadName(in: instruction) { maneuver.roadFollowingManeuverVariants = [road] }
+        if let exit = RouteMetadata.exitLabel(in: instruction) { maneuver.highwayExitLabel = exit }
         return maneuver
     }
 
@@ -230,6 +276,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: CPMapTemplateDelegate
 
+    func mapTemplateShouldProvideNavigationMetadata(_ mapTemplate: CPMapTemplate) -> Bool { true }
+
     func mapTemplate(_ mapTemplate: CPMapTemplate, selectedPreviewFor trip: CPTrip, using routeChoice: CPRouteChoice) {
         if let index = routeChoice.userInfo as? Int { model.selectedRouteIndex = index }
     }
@@ -243,6 +291,74 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         session = nil // the system already ended it, e.g. another app started navigating
         if model.panel == .navigating { model.endNavigation() }
     }
+}
+
+/// Turns a MapKit step into the structured fields CarPlay sends to the car.
+// shortcut: MapKit gives no maneuver type or lanes, so this reads the English instruction text;
+// switch to a routing API with typed maneuvers for other languages and lane guidance.
+enum RouteMetadata {
+    static func maneuverType(for instruction: String) -> CPManeuverType {
+        let text = instruction.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
+        if has("arrive", "destination") {
+            return has("on your left") ? .arriveAtDestinationLeft : has("on your right") ? .arriveAtDestinationRight : .arriveAtDestination
+        }
+        if has("roundabout") {
+            let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
+            if let exit = ordinals.firstIndex(where: { text.contains("\($0) exit") }) {
+                return CPManeuverType(rawValue: CPManeuverType.roundaboutExit1.rawValue + UInt(exit)) ?? .enterRoundabout
+            }
+            return has("u-turn") ? .uTurnAtRoundabout : .enterRoundabout
+        }
+        if has("u-turn") { return .uTurn }
+        if has("take exit", "take the exit") {
+            return has("on the left") ? .highwayOffRampLeft : has("on the right") ? .highwayOffRampRight : .offRamp
+        }
+        if has("keep left") { return .keepLeft }
+        if has("keep right") { return .keepRight }
+        if has("slight left") { return .slightLeftTurn }
+        if has("slight right") { return .slightRightTurn }
+        if has("sharp left") { return .sharpLeftTurn }
+        if has("sharp right") { return .sharpRightTurn }
+        if has("turn left", "take a left") { return .leftTurn }
+        if has("turn right", "take a right") { return .rightTurn }
+        if has("merge") { return .onRamp }
+        return has("continue") ? .followRoad : .noTurn
+    }
+
+    /// "Turn left onto Oregon Expwy toward Embarcadero Rd" → "Oregon Expwy"
+    static func roadName(in instruction: String) -> String? {
+        guard let onto = instruction.range(of: " onto ") else { return nil }
+        return instruction[onto.upperBound...].components(separatedBy: " toward ").first
+    }
+
+    /// "Take exit 12A to merge onto ..." → "12A"
+    static func exitLabel(in instruction: String) -> String? {
+        instruction.firstMatch(of: /[Ee]xit (\d+[A-Z]?)\b/).map { String($0.1) }
+    }
+
+    static func state(at distance: CLLocationDistance) -> CPManeuverState {
+        distance < 50 ? .execute : distance < 400 ? .prepare : distance < 1_500 ? .initial : .continue
+    }
+
+    static func trafficSide(in region: Locale.Region?) -> CPTrafficSide {
+        let leftHand: Set = ["AU", "BD", "BT", "CY", "GB", "HK", "ID", "IE", "IN", "JM", "JP", "KE", "LK", "MO", "MT",
+                             "MU", "MY", "MZ", "NA", "NP", "NZ", "PK", "SG", "TH", "TZ", "UG", "ZA", "ZM", "ZW"]
+        return leftHand.contains((region ?? Locale.current.region)?.identifier ?? "") ? .left : .right
+    }
+
+    #if DEBUG
+    static func selfCheck() {
+        assert(maneuverType(for: "Turn right onto Stevens Creek Blvd") == .rightTurn)
+        assert(maneuverType(for: "Take exit 24B on the left to merge onto US-101 North") == .highwayOffRampLeft)
+        assert(maneuverType(for: "At the roundabout, take the third exit at Masjid Chowk") == .roundaboutExit3)
+        assert(maneuverType(for: "Take a slight right turn") == .slightRightTurn)
+        assert(maneuverType(for: "The destination is on your left") == .arriveAtDestinationLeft)
+        assert(roadName(in: "Take exit 402 onto Oregon Expwy toward Embarcadero Rd") == "Oregon Expwy")
+        assert(roadName(in: "Keep left toward Stanford Univ") == nil)
+        assert(exitLabel(in: "Take exit 12A to merge onto CA-85 North") == "12A")
+    }
+    #endif
 }
 
 @Observable
@@ -287,7 +403,6 @@ final class CarPlayCamera {
 
 private struct CarPlayMap: View {
     let model: MapModel
-    let location: LocationService
     let camera: CarPlayCamera
     @AppStorage("mapTheme") private var theme: MapTheme = .classic
     @Environment(\.colorScheme) private var colorScheme
@@ -304,8 +419,5 @@ private struct CarPlayMap: View {
         }
         .mapStyle(theme.mapStyle(type: .standard, isDark: colorScheme == .dark, shows3D: true))
         .ignoresSafeArea()
-        // The phone screen may not exist when the app runs only on CarPlay, so the car screen
-        // also feeds location to navigation. Repeat calls with the same fix are harmless.
-        .onChange(of: location.location) { _, newLocation in model.locationDidUpdate(newLocation) }
     }
 }
