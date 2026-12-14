@@ -92,6 +92,7 @@ final class MapModel {
     private(set) var stepIndex = 0
     /// The driver left the route and no replacement has arrived yet.
     private(set) var isRerouting = false
+    private(set) var hasArrived = false
 
     // MARK: Measure
     var isMeasuring = false
@@ -100,7 +101,7 @@ final class MapModel {
     @ObservationIgnored let location: LocationService
     @ObservationIgnored let voice: VoiceGuide
     @ObservationIgnored private var stepEndpoints: [CLLocationCoordinate2D] = []
-    @ObservationIgnored private var didAnnounceArrival = false
+    @ObservationIgnored private var stoppedSince: Date?
     /// The current turn's "now" prompt has played.
     @ObservationIgnored private var didAnnounceTurn = false
     @ObservationIgnored private var rerouteTask: Task<Void, Never>?
@@ -405,7 +406,8 @@ final class MapModel {
 
     func startNavigation() {
         guard let route = selectedRoute else { return }
-        didAnnounceArrival = false
+        hasArrived = false
+        stoppedSince = nil
         follow(route)
         detent = Self.navigationDetent
         panel = .navigating
@@ -465,14 +467,8 @@ final class MapModel {
 
     private func locationDidUpdate(_ location: CLLocation) {
         guard panel == .navigating else { return }
-        if hasArrived {
-            stopRerouting()
-            if !didAnnounceArrival {
-                didAnnounceArrival = true
-                if voiceGuidance { voice.speak(.arrived) }
-            }
-            return
-        }
+        checkArrival(location)
+        guard !hasArrived else { return }
         checkOffRoute(location)
         guard !isRerouting else { return } // the old route's turns no longer apply
         let next = Navigation.advancedStepIndex(stepIndex, location: location, endpoints: stepEndpoints)
@@ -494,10 +490,29 @@ final class MapModel {
         return distanceToNextManeuver < max(60, (location.location?.speed ?? 0) * 8)
     }
 
+    private func checkArrival(_ here: CLLocation) {
+        guard let place else { return }
+        stoppedSince = here.speed < 1 ? stoppedSince ?? here.timestamp : nil
+        let toPlace = here.distance(from: place.location)
+        let onLastStep = stepIndex >= stepEndpoints.count - 1
+        if hasArrived {
+            // Stopped beside the place but drove on: it was a red light, so guidance continues.
+            if !onLastStep, toPlace > 2 * Navigation.arrivalThreshold { hasArrived = false }
+            return
+        }
+        guard Navigation.hasArrived(toPlace: toPlace,
+                                    toRouteEnd: stepEndpoints.last.map { here.distance(from: CLLocation($0)) } ?? .infinity,
+                                    onLastStep: onLastStep,
+                                    stoppedFor: stoppedSince.map { here.timestamp.timeIntervalSince($0) } ?? 0) else { return }
+        hasArrived = true
+        stopRerouting()
+        if voiceGuidance { voice.speak(.arrived) }
+    }
+
     // MARK: Rerouting
 
     private func checkOffRoute(_ here: CLLocation) {
-        guard let route = selectedRoute, let place, !didAnnounceArrival,
+        guard let route = selectedRoute, let place,
               here.distance(from: place.location) > Navigation.nearDestination,
               // A vague fix (tunnel, tall buildings) proves nothing either way.
               (0...Navigation.offRouteThreshold).contains(here.horizontalAccuracy) else { return }
@@ -568,11 +583,6 @@ final class MapModel {
     var remainingTime: TimeInterval? {
         guard let route = selectedRoute, let remainingDistance, route.distance > 0 else { return nil }
         return route.expectedTravelTime * remainingDistance / route.distance
-    }
-
-    var hasArrived: Bool {
-        guard let here = location.location, let place else { return false }
-        return here.distance(from: place.location) < Navigation.arrivalThreshold
     }
 
     private func announceUpcoming() {

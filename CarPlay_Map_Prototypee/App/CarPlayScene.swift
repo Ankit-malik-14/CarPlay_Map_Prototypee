@@ -94,6 +94,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         camera.setRoute(model.selectedRoute, navigating: navigating, routes: routes)
 
         if navigating {
+            if didFinishTrip, !model.hasArrived { session = nil } // drove on after a stop: guide again
             if session == nil { startSession() }
             updateSession()
         } else {

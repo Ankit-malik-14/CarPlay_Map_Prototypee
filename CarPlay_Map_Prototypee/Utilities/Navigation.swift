@@ -12,6 +12,8 @@ enum Navigation {
     /// Generous enough to tolerate GPS drift without skipping a maneuver early.
     static let advanceThreshold: CLLocationDistance = 40
     static let arrivalThreshold: CLLocationDistance = 30
+    /// Standing still this long beside the place means parked, not a short stop in traffic.
+    static let parkedAfter: TimeInterval = 15
     /// Wider than GPS drift plus a big junction, so only a real wrong turn counts as off route.
     static let offRouteThreshold: CLLocationDistance = 50
     /// This close to the place, leaving the route is usually parking, not a wrong turn.
@@ -25,6 +27,15 @@ enum Navigation {
             index += 1
         }
         return index
+    }
+
+    /// Being near the place isn't enough: the route may pass it on the far side of the road first.
+    /// So the driver must be on the last step, or have parked beside the place. On the last step
+    /// the route's end counts too, since a big venue's pin can be far from the road.
+    static func hasArrived(toPlace: CLLocationDistance, toRouteEnd: CLLocationDistance,
+                           onLastStep: Bool, stoppedFor: TimeInterval) -> Bool {
+        if onLastStep { return min(toPlace, toRouteEnd) < arrivalThreshold }
+        return toPlace < arrivalThreshold && stoppedFor >= parkedAfter
     }
 
     /// Shortest distance from `location` to the line through `path`.
@@ -69,6 +80,12 @@ enum Navigation {
         assert(advancedStepIndex(1, location: CLLocation(latitude: 0, longitude: 0.0003), endpoints: points) == 1, "must not go backwards")
         assert(advancedStepIndex(0, location: CLLocation(latitude: 1, longitude: 1), endpoints: points) == 0)
         assert(advancedStepIndex(0, location: CLLocation(latitude: 0, longitude: 0), endpoints: []) == 0)
+        assert(!hasArrived(toPlace: 10, toRouteEnd: 10, onLastStep: false, stoppedFor: 0), "passing the place before the final U-turn")
+        assert(hasArrived(toPlace: 10, toRouteEnd: 10, onLastStep: true, stoppedFor: 0))
+        assert(hasArrived(toPlace: 200, toRouteEnd: 10, onLastStep: true, stoppedFor: 0), "pin far from the road")
+        assert(hasArrived(toPlace: 10, toRouteEnd: 10, onLastStep: false, stoppedFor: 15), "parked early")
+        assert(!hasArrived(toPlace: 60, toRouteEnd: 60, onLastStep: true, stoppedFor: 60), "waiting short of the place")
+
         // 0.001° ≈ 111 m at the equator.
         let east = [CLLocationCoordinate2D(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01)]
         let north = [CLLocationCoordinate2D(latitude: 0, longitude: 0.01), .init(latitude: 0.01, longitude: 0.01)]
